@@ -1,4 +1,4 @@
-# Maps - plan (research only, nothing built)
+# Maps - plan (Phase 1 built as Planet Maps 0.1.0; Phase 2 sharing not started)
 
 A Space Engineers 2 plugin that maps planets as you fly over them, keeps the maps on your PC,
 shows them full-screen on a key press with your points of interest, and later shares them
