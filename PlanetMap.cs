@@ -160,13 +160,16 @@ internal sealed class PlanetMap
     /// <summary>
     /// Clears the fog along the path from one point to another, in a band
     /// <paramref name="radiusMetres"/> wide on each side, so no gaps are left between updates.
+    /// Cheap enough to run every second even with a large radius: each row of cells is
+    /// worked out with one formula and filled as a run, not cell by cell. Call it off the
+    /// game's thread (the tracker does).
     /// </summary>
     public void RevealPath(double lat1, double lon1, double lat2, double lon2, double radiusMetres)
     {
         double r = Info.BaseRadius;
         if (r <= 0 || radiusMetres <= 0)
             return;
-        double radius = radiusMetres / r;                              // as an angle
+        double radius = Math.Min(radiusMetres / r, Math.PI / 2);      // as an angle
         double length = MapGeo.Angle(lat1, lon1, lat2, lon2);
         int steps = Math.Clamp((int)Math.Ceiling(length / (radius * 0.5)), 1, 400);
         for (int s = 0; s <= steps; s++)
@@ -181,33 +184,41 @@ internal sealed class PlanetMap
     {
         int level = FogLevel;
         int w = MapGeo.CellsAround(level), h = MapGeo.CellsPoleToPole(level);
-        double cellAngle = Math.PI / h;
+        double cellAngle = Math.PI / h;                    // cells are square in angle
+        double cosR = Math.Cos(radius), sin0 = Math.Sin(lat0), cos0 = Math.Cos(lat0);
         int rows = (int)Math.Ceiling(radius / cellAngle) + 1;
         int cy0 = MapGeo.Row(level, lat0);
-        var c = MapGeo.Direction(lat0, lon0);
-        double cosR = Math.Cos(radius);
+        SetRun(cy0, MapGeo.Column(level, lon0), 1, w);     // always the spot you're over, however small the circle
 
         for (int cy = Math.Max(0, cy0 - rows); cy <= Math.Min(h - 1, cy0 + rows); cy++)
         {
             double lat = MapGeo.Lat(level, cy);
-            double cosLat = Math.Cos(lat);
-            // How many columns either side: wider near the poles, the whole way round right at them.
-            int cols = cosLat < 1e-3 ? w / 2 : (int)Math.Min(w / 2, Math.Ceiling(radius / (cellAngle * cosLat)) + 1);
-            int cx0 = MapGeo.Column(level, lon0);
-            double sinLat = Math.Sin(lat);
-            for (int dx = -cols; dx <= cols; dx++)
-            {
-                int cx = ((cx0 + dx) % w + w) % w;
-                double lon = MapGeo.Lon(level, cx);
-                var d = MapGeo.Direction(lat, lon);
-                double dot = c.X * d.X + c.Y * d.Y + c.Z * d.Z;
-                if (dot < cosR)
-                    continue;
-                var bits = Fog.GetOrAdd((cx / MapGeo.TileSize, cy / MapGeo.TileSize), _ => new byte[TerrainTile.Cells / 8]);
-                int i = FogIndex(cx, cy);
-                lock (bits)
+            // Spherical cosine rule: how far east/west of the centre this row is still inside.
+            double denom = Math.Cos(lat) * cos0;
+            double c = denom < 1e-12 ? (Math.Sin(lat) * sin0 >= cosR ? -2 : 2) : (cosR - Math.Sin(lat) * sin0) / denom;
+            if (c > 1) continue;                            // the circle doesn't reach this row
+            double half = c < -1 ? Math.PI : Math.Acos(c);
+            int count = Math.Min(w, (int)Math.Ceiling(2 * half / cellAngle) + 1);
+            int start = MapGeo.Column(level, lon0 - half);
+            SetRun(cy, start, count, w);
+        }
+    }
+
+    /// <summary>Marks <paramref name="count"/> cells of a row as explored, from column <paramref name="start"/> (wrapping round).</summary>
+    private void SetRun(int cy, int start, int count, int w)
+    {
+        int ty = cy / MapGeo.TileSize, rowInTile = cy % MapGeo.TileSize;
+        int done = 0;
+        while (done < count)
+        {
+            int cx = (start + done) % w;
+            int inTile = Math.Min(count - done, MapGeo.TileSize - cx % MapGeo.TileSize);
+            var bits = Fog.GetOrAdd((cx / MapGeo.TileSize, ty), _ => new byte[TerrainTile.Cells / 8]);
+            int first = rowInTile * MapGeo.TileSize + cx % MapGeo.TileSize;
+            lock (bits)
+                for (int i = first; i < first + inTile; i++)
                     bits[i >> 3] |= (byte)(1 << (i & 7));
-            }
+            done += inTile;
         }
     }
 

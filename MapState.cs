@@ -41,6 +41,28 @@ internal static class MapState
 
     public static readonly ConcurrentQueue<MarkRequest> MarkRequests = new();
 
+    private static int _openViews;
+    /// <summary>Is a map screen open? Terrain is only worked out while one is.</summary>
+    public static bool ViewOpen => Volatile.Read(ref _openViews) > 0;
+    public static void ViewOpened() => Interlocked.Increment(ref _openViews);
+    public static void ViewClosed() { if (Interlocked.Decrement(ref _openViews) < 0) Interlocked.Exchange(ref _openViews, 0); }
+
+    private static readonly object RevealLock = new();
+    /// <summary>Clears fog along a path on a background thread, one job at a time.</summary>
+    public static void RevealLater(PlanetMap map, double lat1, double lon1, double lat2, double lon2, double radiusMetres)
+    {
+        System.Threading.Tasks.Task.Run(() =>
+        {
+            try
+            {
+                lock (RevealLock)
+                    map.RevealPath(lat1, lon1, lat2, lon2, radiusMetres);
+                Changed();
+            }
+            catch (Exception ex) { Log?.Invoke($"Fog update failed: {ex.GetType().Name}"); }
+        });
+    }
+
     private static long _version;
     /// <summary>Goes up whenever something on the map may have changed (the screen redraws then).</summary>
     public static long Version => Interlocked.Read(ref _version);
@@ -186,6 +208,7 @@ internal static class MapState
     /// <summary>Saves the fog and trail of every planet that changed.</summary>
     public static void SaveAll()
     {
+        lock (RevealLock) { }   // let a fog update that's under way finish first
         foreach (var map in Planets.Values)
             if (map.FogDirty)
                 MapFiles.SaveFog(map);

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.1
+
+- **Fixed: lag while flying.** Terrain is now only worked out while the map is open, in smaller
+  slices (0.75 ms per frame instead of 2 ms), and clearing the fog of war runs on a background
+  thread with a much faster method. With the map closed, the plugin does almost nothing per
+  frame. (It never used the network: the lag was work on your PC.)
+- **Fog of war follows your sensors.** The fog clears within the range of the ore detectors
+  (scanners) that are switched on and powered on the ship you're flying, including any on
+  its rotor, piston or hinge parts. The range is a sphere round you, so the
+  higher you fly the less ground it reaches, and nothing clears above its range. On foot, or
+  with no scanner, a fallback range is used (300 m by default; set it in ⚙).
+- GPS markers are re-read every 5 seconds while the map is closed (every second while open).
+- The spot directly under you is always cleared, however small the sensor circle.
+- Saving the map now waits for a fog update that's under way, so a save never catches it halfway.
+
 ## 0.1.0
 
 First version.

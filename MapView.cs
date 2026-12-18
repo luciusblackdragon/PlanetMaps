@@ -113,11 +113,11 @@ public sealed class MapView : UserControl
         keyRow.Children.Add(_keyButton);
         settings.Children.Add(keyRow);
         var revealRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        revealRow.Children.Add(new TextBlock { Text = "Fog clears up to", Foreground = Text(), VerticalAlignment = VerticalAlignment.Center });
-        revealRow.Children.Add(SmallButton("-", () => { Settings.SetReveal(Settings.RevealMetres - 500); UpdateSettingsText(); }));
+        revealRow.Children.Add(new TextBlock { Text = "Without a scanner, you sense", Foreground = Text(), VerticalAlignment = VerticalAlignment.Center });
+        revealRow.Children.Add(SmallButton("-", () => { Settings.SetReveal(Settings.RevealMetres - (Settings.RevealMetres > 1000 ? 500 : 100)); UpdateSettingsText(); }));
         revealRow.Children.Add(_revealText);
-        revealRow.Children.Add(SmallButton("+", () => { Settings.SetReveal(Settings.RevealMetres + 500); UpdateSettingsText(); }));
-        revealRow.Children.Add(new TextBlock { Text = "either side of your path", Foreground = Text(), VerticalAlignment = VerticalAlignment.Center });
+        revealRow.Children.Add(SmallButton("+", () => { Settings.SetReveal(Settings.RevealMetres + (Settings.RevealMetres >= 1000 ? 500 : 100)); UpdateSettingsText(); }));
+        revealRow.Children.Add(new TextBlock { Text = "around you (with scanners on the ship, their range is used)", Foreground = Text(), VerticalAlignment = VerticalAlignment.Center });
         settings.Children.Add(revealRow);
         settings.Children.Add(SmallButton("Clear my trail on this planet", () => { _map?.ClearTrail(); _dirty = true; }));
         settings.Children.Add(new TextBlock
@@ -172,8 +172,8 @@ public sealed class MapView : UserControl
         root.Children.Add(_surface);
         Content = root;
 
-        AttachedToVisualTree += (_, _) => Safe(Start);
-        DetachedFromVisualTree += (_, _) => { _timer?.Stop(); _timer = null; CancelCaptureKey?.Invoke(); UpdateSettingsText(); };
+        AttachedToVisualTree += (_, _) => { MapState.ViewOpened(); Safe(Start); };
+        DetachedFromVisualTree += (_, _) => { MapState.ViewClosed(); _timer?.Stop(); _timer = null; CancelCaptureKey?.Invoke(); UpdateSettingsText(); };
     }
 
     // ---------------------------------------------------------------- lifecycle

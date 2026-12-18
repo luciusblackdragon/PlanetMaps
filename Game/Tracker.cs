@@ -32,6 +32,7 @@ using Keen.VRage.DCS.Components;
 using Keen.VRage.Library.Mathematics;
 using Keen.VRage.Library.Utils;
 using Keen.VRage.Voxels.Components;
+using Keen.Game2.Simulation.WorldObjects.CubeBlocks;
 using Keen.VRage.Water.Components;
 using SE2Core;
 
@@ -41,8 +42,14 @@ internal static class Tracker
 {
     /// <summary>Further than this above a planet's highest ground, you're "in space", not over it.</summary>
     private const double OverPlanetMetres = 40_000;
-    /// <summary>Most time spent asking the game for terrain each frame.</summary>
-    private const double SampleBudgetMs = 2.0;
+    /// <summary>
+    /// Most time spent asking the game for terrain each frame - and only while the map is open
+    /// (terrain isn't needed otherwise). Small, so flying with the map open stays smooth.
+    /// </summary>
+    private const double SampleBudgetMs = 0.75;
+    /// <summary>GPS markers are re-read this often (they rarely change).</summary>
+    private const long MarkerEveryMs = 5000;
+    private static long _nextMarkers;
 
     private static Feature _feature = null!;
     private static FieldInfo? _players, _playerData, _config;
@@ -102,7 +109,11 @@ internal static class Tracker
 
         NotePlanets(tracker);
         TrackPlayer(tracker, controller);
-        ReadMarkers(__instance, players, tracker);
+        if (now >= _nextMarkers)
+        {
+            _nextMarkers = now + (MapState.ViewOpen ? 1000 : MarkerEveryMs);   // quicker while you're looking
+            ReadMarkers(__instance, players, tracker);
+        }
         MapState.Changed();
         DoMarkRequests(__instance, session);
         StartLoop();
@@ -127,7 +138,11 @@ internal static class Tracker
     }
 
     /// <summary>A private id for a planet: a scramble of its game id and seed (no names).</summary>
-    private static string KeyFor(VoxelPlanetComponent c)
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<VoxelPlanetComponent, string> Keys = new();
+
+    private static string KeyFor(VoxelPlanetComponent c) => Keys.GetValue(c, MakeKey);
+
+    private static string MakeKey(VoxelPlanetComponent c)
     {
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{c.Id:N}:{c.Seed}"));
         return Convert.ToHexString(hash, 0, 10).ToLowerInvariant();
@@ -197,13 +212,22 @@ internal static class Tracker
             heading = MapGeo.Heading(prev.Lat, prev.Lon, lat, lon);
         MapState.Player = new PlayerSpot(key, lat, lon, altitude, heading);
 
-        // Fog of war: the band is wider the higher you are (you can see further).
-        double reveal = Math.Clamp(400 + altitude * 0.5, 400, Math.Max(400, Settings.RevealMetres));
-        if (_last is { } p && p.Key == key && MapGeo.Angle(p.Lat, p.Lon, lat, lon) * map.Info.BaseRadius < 30_000)
-            map.RevealPath(p.Lat, p.Lon, lat, lon, reveal);
+        // Fog of war: you "sense" the ground within your sensor range - the ore detectors
+        // (scanners) on the ship you're flying, or the fallback setting without any. It's a
+        // sphere round you, so the ground it reaches gets narrower the higher you are, and
+        // nothing clears once you're higher than the range.
+        double range = SensorRange(controller);
+        double reveal = altitude < range ? Math.Sqrt(range * range - altitude * altitude) : 0;
+        if (reveal < 1)
+        {
+            _last = (key, lat, lon);
+        }
+        else if (_last is { } p && p.Key == key && MapGeo.Angle(p.Lat, p.Lon, lat, lon) * map.Info.BaseRadius < 30_000)
+            MapState.RevealLater(map, p.Lat, p.Lon, lat, lon, reveal);
         else
-            map.RevealPath(lat, lon, lat, lon, reveal);    // first time, or after a jump: just here
-        _last = (key, lat, lon);
+            MapState.RevealLater(map, lat, lon, lat, lon, reveal);    // first time, or after a jump: just here
+        if (reveal >= 1)
+            _last = (key, lat, lon);
 
         if (_lastTrail is not { } t || MapGeo.Angle(t.Lat, t.Lon, lat, lon) * map.Info.BaseRadius > 40)
         {
@@ -211,11 +235,52 @@ internal static class Tracker
             _lastTrail = (lat, lon);
         }
 
-        // Keep the area round you detailed, so the map is sharp where you are.
+        if (!_loggedPlayer) { _loggedPlayer = true; Log.Write("Tracking the player over a planet (fog of war clearing)."); }
+
+        // While the map is open, keep the area round you detailed, so it's sharp where you are.
+        if (!MapState.ViewOpen)
+            return;
         int level = Math.Min(map.MaxLevel, map.FogLevel);
         MapState.Request(map, new TileKey(level, MapGeo.Column(level, lon) / MapGeo.TileSize, MapGeo.Row(level, lat) / MapGeo.TileSize));
 
-        if (!_loggedPlayer) { _loggedPlayer = true; Log.Write("Tracking the player over a planet (fog of war clearing)."); }
+    }
+
+    // Sensor range of what you're controlling, re-read every 5 seconds (blocks rarely change).
+    private static object? _rangeFor;
+    private static double _range;
+    private static long _nextRange;
+    private static bool _loggedRange;
+
+    /// <summary>
+    /// How far you can sense: the longest range of any switched-on ore detector (scanner) on
+    /// the ship you're controlling, or the fallback setting on foot / without one.
+    /// </summary>
+    private static double SensorRange(PlayerControllerComponent controller)
+    {
+        var top = controller.GetTopObservableEntity();
+        long now = Environment.TickCount64;
+        if (ReferenceEquals(top, _rangeFor) && now < _nextRange)
+            return _range > 0 ? _range : Settings.RevealMetres;
+        _rangeFor = top;
+        _nextRange = now + 5000;
+        double best = 0;
+        int count = 0;
+        try
+        {
+            if (top?.TryGet<CubeBlockComponent>()?.Grid is { GridClosing: false } grid)
+                grid.VisitAllBlocksWithComponent<OreDetectorComponent>(d =>
+                {
+                    // Counts only if switched on and powered.
+                    var power = d.Entity.TryGet<PowerableBlockComponent>();
+                    bool on = power == null || (power.Enabled && power.Supplied);
+                    if (on && float.IsFinite(d.Range) && d.Range > best) best = Math.Min(d.Range, 50_000);
+                    count++;
+                }, true);                    // include rotor/piston/hinge parts of the same ship
+        }
+        catch { best = 0; }
+        _range = best;
+        if (!_loggedRange) { _loggedRange = true; Log.Write($"Sensor range read ({count} scanner(s) on the controlled ship)."); }
+        return _range > 0 ? _range : Settings.RevealMetres;
     }
 
     /// <summary>A point on the planet (its own frame) in the direction of a latitude/longitude.</summary>
@@ -282,7 +347,7 @@ internal static class Tracker
 
     private static void StartLoop()
     {
-        if (_loopRunning || Stopping || MapState.Planets.Values.All(p => p.Wanted.IsEmpty))
+        if (_loopRunning || Stopping || !MapState.ViewOpen || MapState.Planets.Values.All(p => p.Wanted.IsEmpty))
             return;
         _loopRunning = true;
         Singleton<VRageCore>.Instance.UpdateQueue.Enqueue(SampleFrame);
@@ -300,7 +365,7 @@ internal static class Tracker
     private static void SampleFrame()
     {
         bool more = false;
-        if (!Stopping && _feature.On && Sessions.Client != null)
+        if (!Stopping && _feature.On && Sessions.Client != null && MapState.ViewOpen)
         {
             _feature.Run(() =>
             {
@@ -343,6 +408,7 @@ internal static class Tracker
     /// </summary>
     public static void Tick() => _feature.Run(() =>
     {
+        StartLoop();    // in case the map was opened while the per-frame drawing step wasn't running
         if (Sessions.Client == null && !MapState.Planets.IsEmpty)
         {
             MapState.Reset();

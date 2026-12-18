@@ -5,6 +5,8 @@
 - Your position, to clear the fog of war and draw your trail.
 - The planets in the world: their size, shape, biomes and water, as the game generates them.
 - Your own GPS markers (name, colour, position), to draw them on the map.
+- The range and on/off switch of the ore detectors (scanners) on the ship you're flying, for
+  the fog of war.
 
 All of this stays on your PC.
 
@@ -14,7 +16,7 @@ Only files in your own Windows user folder, under `%APPDATA%\SpaceEngineers2\Pla
 
 | File | What's in it |
 |---|---|
-| `settings.txt` | The map key, fog on/off and the fog width. |
+| `settings.txt` | The map key, fog on/off and the range you sense without a scanner. |
 | `planets\<code>\fog.bin` | Where you've been on that planet (fog of war) and your trail. |
 | `planets\<code>\terrain\*.bin` | A cache of terrain already worked out, so it isn't worked out twice. Safe to delete. |
 | `PlanetMaps_*.log` | The plugin's log: which features are on, timings and errors. The last 10 are kept. |

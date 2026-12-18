@@ -7,7 +7,9 @@
 //     key=Keyboard::Insert     the key that opens/closes the map (change it in the map's
 //                              settings, or here; any key name the game uses)
 //     fog=on                   on = fog of war; off = show the whole planet clearly
-//     reveal=2000              how far either side of your path the fog clears, at most (m)
+//     reveal=300               sensing range without a scanner (on foot, or a ship with no
+//                              ore detector switched on), in metres. With scanners, their
+//                              own range is used.
 //
 //   The file is small, read once, and every value is checked: anything odd is ignored and
 //   the default used instead.
@@ -23,7 +25,7 @@ internal static class Settings
     private static bool _loaded;
     private static string _key = DefaultKey;
     private static bool _fog = true;
-    private static int _reveal = 2000;
+    private static int _reveal = 300;
 
     /// <summary>Called with a short message when the file can't be read or written.</summary>
     public static Action<string>? Problem;
@@ -39,7 +41,7 @@ internal static class Settings
 
     public static void SetKey(string key) { Load(); lock (Lock) _key = key; Save(); }
     public static void SetFog(bool on) { Load(); lock (Lock) _fog = on; Save(); }
-    public static void SetReveal(int metres) { Load(); lock (Lock) _reveal = Math.Clamp(metres, 200, 10000); Save(); }
+    public static void SetReveal(int metres) { Load(); lock (Lock) _reveal = Math.Clamp(metres, 50, 5000); Save(); }
 
     private static void Load()
     {
@@ -62,7 +64,7 @@ internal static class Settings
                     {
                         case "key" when IsKeyName(value): _key = value; break;
                         case "fog": _fog = !value.Equals("off", StringComparison.OrdinalIgnoreCase); break;
-                        case "reveal" when int.TryParse(value, out int m) && m is >= 200 and <= 10000: _reveal = m; break;
+                        case "reveal" when int.TryParse(value, out int m) && m is >= 50 and <= 5000: _reveal = m; break;
                     }
                 }
             }

@@ -10,7 +10,7 @@ is cut into tiles of 256 x 256 cells, so only the parts you look at are ever wor
 The terrain comes from the game's planet generator (`VoxelPlanetComponent.QueryMaterialAndBiome`):
 for each cell, the height of the ground and its biome. The generator can answer for any spot,
 however far away, which is why the whole planet can be mapped. It's asked on the game's own
-thread, at most 2 ms per frame, newest requests first. The whole-planet level always comes
+thread, **only while the map is open**, at most 0.75 ms per frame, newest requests first. The whole-planet level always comes
 first, so there's always a complete (if blurry) map. Finished tiles are saved to disk.
 
 The picture is made on a background thread:
@@ -24,10 +24,15 @@ The picture is made on a background thread:
 
 Fog is kept at cells of about 50 m, one bit each, in tiles. Once a second the plugin takes your
 position and clears the fog in a band along the **whole line** from the previous position to the
-new one, so fast flight leaves no gaps and the work stays tiny. The band is
-400 m + half your height above the ground, up to the "fog clears up to" setting (2 km by
-default). After a jump of more than 30 km (respawn, fast travel), only the area round the new
-position is cleared.
+new one, so fast flight leaves no gaps. The clearing runs on a background thread and fills each
+row of cells in one go, so it costs almost nothing.
+
+The band's width comes from your **sensor range**: the longest `Range` of the switched-on ore
+detectors (scanners) on the grid you're controlling, re-read every 5 seconds. Without one (or on
+foot) it's the "without a scanner" setting (300 m by default). The range is a sphere round you:
+the ground it reaches is √(range² − height²) either side, and nothing clears when you're higher
+than the range. After a jump of more than 30 km (respawn, fast travel), only the area round the
+new position is cleared.
 
 Unticking **Fog of war** clears it over the whole planet.
 

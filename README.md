@@ -6,7 +6,8 @@ proper map:
 - **The whole planet is mapped**: terrain heights, hills, water and snow, worked out from the
   game's own planet data. Detail sharpens as you zoom in.
 - **Fog of war** covers everywhere you haven't been. It clears along your path as you fly or
-  walk, wider the higher you are, with no gaps between updates, however fast you go.
+  walk, within your **sensor range** (the ore detectors / scanners on your ship), with no gaps
+  between updates however fast you go.
 - **Your trail**, **your position and heading**, and **your GPS markers** (in their own colours,
   with the active Improved GPS Markers waypoint ringed) are drawn on the map.
 - **Right-click** anywhere on the map to put a GPS marker there.
@@ -51,10 +52,16 @@ its own Harmony id and the same Harmony version (2.4.2) as the other loader plug
 | See another planet | The **PLANET** list at the top (every planet in the world is listed) |
 | Add a GPS marker | Right-click the spot, type a name, **Add GPS marker** |
 | Show the whole planet clearly | Untick **Fog of war** |
-| Change the key, the fog width, or clear your trail | The **⚙** button |
+| Change the key, the range you sense without a scanner, or clear your trail | The **⚙** button |
 
 The bar at the bottom tells you what's under the mouse pointer: position, height above sea
 level (or water depth), whether you've explored it, and how far it is from you.
+
+**Sensor range.** The fog clears as far as the longest-range ore detector (scanner) that's
+switched on and powered on the ship you're flying (including its rotor, piston and hinge parts): 200 m for the small scanner and 350 m for the large one
+(less if you've turned its range down). Range is measured from you as a sphere, so flying
+higher reaches less ground, and above the scanner's range nothing clears. On foot, or on a ship
+without a scanner, the "without a scanner" range in ⚙ is used (300 m unless you change it).
 
 The first time you look at a planet, its whole-planet map fills in over a few seconds. When you
 zoom in, a sharper version fills in on top (the top bar shows "mapping ..." while it does).
@@ -83,6 +90,8 @@ the game's key names).
 - The fog clears around **you**. Faction sharing through a dedicated server is planned for a
   later version (see [PLAN.md](PLAN.md)).
 - Your heading arrow follows your direction of travel, so it points the last way you moved.
+- Terrain is only worked out while the map is open, so a newly visited area may take a moment
+  to sharpen when you open the map.
 - On very large planets the most detailed level stops at cells of about 25 m.
 - In multiplayer, GPS markers added from the map go through the game's own marker system, so
   they appear like any other personal marker.
