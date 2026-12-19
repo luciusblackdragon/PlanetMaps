@@ -103,7 +103,7 @@ public class PlanetMapsPlugin : IPlugin, IDisposable
         global::PlanetMaps.Game.Tracker.Stopping = true;
         _timer.Dispose();
         // The game is closing: save the fog of war and trails one last time.
-        try { if (_installed) { global::PlanetMaps.Game.MapKey.Unhook(); MapState.SaveAll(); Log.Write("Maps saved."); } }
+        try { if (_installed) { global::PlanetMaps.Game.MapKey.Unhook(); MapState.SaveAll(catchUp: true); Log.Write("Maps saved."); } }
         catch (Exception ex) { Log.Write($"Final save failed: {ex.Message}"); }
         Log.Close();
     }

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.2
+
+- **Fixed: more lag while flying.** The game can keep a closed terminal tab alive but hidden,
+  and the map counted that as "open". After you'd opened the map once, it kept mapping
+  terrain every frame and redrawing its whole picture every second in the background. Now
+  the map only counts as open while it's really on screen, and does nothing at all while
+  hidden.
+- **A closed map does no work.** While it's closed the plugin only notes your route (where
+  you went and how far your sensors reached). The fog along it is cleared when you next open
+  the map, or when you leave the world, so nothing is lost. Once a minute the last minute's
+  route is also worked in and saved in the background (a tiny job), so a crash can't lose it.
+  GPS markers are only read while the map is open.
+- While the map is open, it no longer redraws the whole picture every second just because you
+  moved: only your arrow, trail and markers are redrawn, and the picture is only moved when
+  the view actually changes.
+- The once-a-second check costs nothing on the other frames, and the ship's scanners are
+  re-read every 15 seconds instead of 5.
+- **Only markers on the planet are shown.** A GPS marker more than 1 km above the ground under
+  it (in the sky, in orbit or out in space) is no longer put on the map.
+
 ## 0.1.1
 
 - **Fixed: lag while flying.** Terrain is now only worked out while the map is open, in smaller

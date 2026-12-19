@@ -9,7 +9,8 @@ proper map:
   walk, within your **sensor range** (the ore detectors / scanners on your ship), with no gaps
   between updates however fast you go.
 - **Your trail**, **your position and heading**, and **your GPS markers** (in their own colours,
-  with the active Improved GPS Markers waypoint ringed) are drawn on the map.
+  with the active Improved GPS Markers waypoint ringed) are drawn on the map. Only markers on
+  the planet are shown: one more than 1 km above the ground (in the sky or in space) is left off.
 - **Right-click** anywhere on the map to put a GPS marker there.
 - Open and close it with a **key** (Insert unless you change it), or from the terminal's **Map**
   section, where it appears as the **Planet map** tab.

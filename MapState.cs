@@ -8,6 +8,8 @@
 //       game for one point ("FillStep"), always stopping within a small time budget so the
 //       game never stutters;
 //     - loads terrain already saved on disk (on a background thread, never the game's);
+//     - notes your route while the map is closed, and clears the fog along it only when the
+//       map is opened (or the world closes);
 //     - saves the fog of war every minute and when the game closes;
 //     - keeps memory use bounded by dropping terrain tiles not looked at recently (they are
 //       on disk and come back instantly).
@@ -44,23 +46,52 @@ internal static class MapState
     private static int _openViews;
     /// <summary>Is a map screen open? Terrain is only worked out while one is.</summary>
     public static bool ViewOpen => Volatile.Read(ref _openViews) > 0;
-    public static void ViewOpened() => Interlocked.Increment(ref _openViews);
+    public static void ViewOpened() { Interlocked.Increment(ref _openViews); CatchUpLater(); }
     public static void ViewClosed() { if (Interlocked.Decrement(ref _openViews) < 0) Interlocked.Exchange(ref _openViews, 0); }
 
     private static readonly object RevealLock = new();
-    /// <summary>Clears fog along a path on a background thread, one job at a time.</summary>
+
+    /// <summary>
+    /// Where you went while the map was closed: just the route (start, end and how far your
+    /// sensors reached), noted in a list. Nothing is worked out or drawn until the map is
+    /// opened (or the world closes and the fog is saved), so a closed map costs nothing.
+    /// </summary>
+    private static readonly ConcurrentQueue<(PlanetMap Map, double Lat1, double Lon1, double Lat2, double Lon2, double Radius)> Route = new();
+    private const int MaxRouteLegs = 3_600;        // about an hour of flying: catch up then, so it never piles up
+    private static int _catchingUp;
+
+    /// <summary>Clears fog along a path: straight away (in the background) if the map is open, otherwise later.</summary>
     public static void RevealLater(PlanetMap map, double lat1, double lon1, double lat2, double lon2, double radiusMetres)
     {
+        Route.Enqueue((map, lat1, lon1, lat2, lon2, radiusMetres));
+        if (ViewOpen || Route.Count > MaxRouteLegs)
+            CatchUpLater();
+    }
+
+    /// <summary>Works through the noted route on a background thread (one at a time).</summary>
+    public static void CatchUpLater()
+    {
+        if (Route.IsEmpty || Interlocked.Exchange(ref _catchingUp, 1) == 1)
+            return;
         System.Threading.Tasks.Task.Run(() =>
         {
-            try
-            {
-                lock (RevealLock)
-                    map.RevealPath(lat1, lon1, lat2, lon2, radiusMetres);
-                Changed();
-            }
+            try { CatchUp(); }
             catch (Exception ex) { Log?.Invoke($"Fog update failed: {ex.GetType().Name}"); }
+            finally { Interlocked.Exchange(ref _catchingUp, 0); }
         });
+    }
+
+    /// <summary>Clears the fog along everything in the noted route, now, on this thread.</summary>
+    private static void CatchUp()
+    {
+        int n = 0;
+        lock (RevealLock)
+            while (Route.TryDequeue(out var leg))
+            {
+                leg.Map.RevealPath(leg.Lat1, leg.Lon1, leg.Lat2, leg.Lon2, leg.Radius);
+                n++;
+            }
+        if (n > 0) Changed();
     }
 
     private static long _version;
@@ -206,8 +237,17 @@ internal static class MapState
     // ---------------------------------------------------------------- saving
 
     /// <summary>Saves the fog and trail of every planet that changed.</summary>
-    public static void SaveAll()
+    public static void SaveAll() => SaveAll(catchUp: false);
+
+    /// <summary>
+    /// Saves the fog and trail of every planet that changed. With <paramref name="catchUp"/>
+    /// (leaving the world or closing the game), the route noted while the map was closed is
+    /// worked through first, so none of it is lost.
+    /// </summary>
+    public static void SaveAll(bool catchUp)
     {
+        if (catchUp)
+            CatchUp();
         lock (RevealLock) { }   // let a fog update that's under way finish first
         foreach (var map in Planets.Values)
             if (map.FogDirty)
@@ -217,7 +257,7 @@ internal static class MapState
     /// <summary>Leaving a world: save everything and forget it.</summary>
     public static void Reset()
     {
-        SaveAll();
+        SaveAll(catchUp: true);
         Planets.Clear();
         Player = null;
         Markers = Array.Empty<MapMarker>();

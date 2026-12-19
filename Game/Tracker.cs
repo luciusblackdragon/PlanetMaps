@@ -5,16 +5,18 @@
 //   Once a second (piggy-backing on the game's own "draw the GPS markers" step, which
 //   already knows who the local player is) this:
 //     - notes every planet in the world, so each gets a map;
-//     - works out where you are on the nearest planet, and clears the fog of war along the
-//       whole line from where you were a second ago to where you are now - so nothing is
-//       missed however fast you fly, and the work is tiny;
+//     - works out where you are on the nearest planet and notes the route from where you
+//       were a second ago (and how far your sensors reach). While the map is CLOSED that's
+//       all: the note is tiny. The fog of war along the route is only cleared when you open
+//       the map (or when the world closes, so it can be saved) - nothing is redrawn or
+//       worked out in the background while you're flying;
 //     - adds to your trail;
-//     - copies your GPS markers (name, colour, position) for the map screen;
+//     - while the map is open: copies your GPS markers (name, colour, position) for it;
 //     - carries out "add a GPS marker here" requests from the map screen.
 //
-//   Separately, every game frame, it asks the game for terrain points for the map - for at
-//   most a couple of milliseconds, so the game never stutters - until the parts of the map
-//   you're looking at are filled in.
+//   Separately, while the map is open, every game frame it asks the game for terrain points
+//   for the map - for under a millisecond, so the game never stutters - until the parts of
+//   the map you're looking at are filled in.
 //
 //   Nothing here changes the game; it only reads (and adds markers when you ask).
 // =====================================================================================
@@ -42,13 +44,13 @@ internal static class Tracker
 {
     /// <summary>Further than this above a planet's highest ground, you're "in space", not over it.</summary>
     private const double OverPlanetMetres = 40_000;
+    /// <summary>A GPS marker more than this above the ground under it isn't "on" the planet (it's in the sky or space).</summary>
+    private const double MarkerAboveGroundMetres = 1_000;
     /// <summary>
     /// Most time spent asking the game for terrain each frame - and only while the map is open
     /// (terrain isn't needed otherwise). Small, so flying with the map open stays smooth.
     /// </summary>
     private const double SampleBudgetMs = 0.75;
-    /// <summary>GPS markers are re-read this often (they rarely change).</summary>
-    private const long MarkerEveryMs = 5000;
     private static long _nextMarkers;
 
     private static Feature _feature = null!;
@@ -64,7 +66,7 @@ internal static class Tracker
     private static readonly Dictionary<string, PlanetTrackerSessionComponent.Planet> Live = new();
     private static readonly object LiveLock = new();
 
-    private static bool _loopRunning;
+    private static int _loopRunning;               // 1 while the terrain loop is queued (set with Interlocked)
     private static long _sampled, _sampleTicks, _nextStats;
     private static bool _loggedPlayer, _loggedMarkers, _loggedSampling;
 
@@ -80,12 +82,18 @@ internal static class Tracker
 
     // ---------------------------------------------------------------- once a second
 
-    private static void DrawPostfix(GPSMarkerRenderSessionComponent __instance) => _feature.Run(() =>
+    private static void DrawPostfix(GPSMarkerRenderSessionComponent __instance)
     {
+        // This runs every frame: check the clock first, so the other 59 frames a second cost nothing.
         long now = Environment.TickCount64;
         if (now < _nextTrack)
             return;
         _nextTrack = now + 1000;
+        _feature.Run(() => Track(__instance, now));
+    }
+
+    private static void Track(GPSMarkerRenderSessionComponent __instance, long now)
+    {
 
         Sessions.Refresh();
         if (Sessions.Client is not { } session)
@@ -109,15 +117,15 @@ internal static class Tracker
 
         NotePlanets(tracker);
         TrackPlayer(tracker, controller);
-        if (now >= _nextMarkers)
+        // GPS markers are only needed on the map: read them while it's open (once a second).
+        if (MapState.ViewOpen && now >= _nextMarkers)
         {
-            _nextMarkers = now + (MapState.ViewOpen ? 1000 : MarkerEveryMs);   // quicker while you're looking
+            _nextMarkers = now + 1000;
             ReadMarkers(__instance, players, tracker);
         }
-        MapState.Changed();
         DoMarkRequests(__instance, session);
         StartLoop();
-    });
+    }
 
     /// <summary>Makes sure every planet in the world has a map.</summary>
     private static void NotePlanets(PlanetTrackerSessionComponent tracker)
@@ -210,7 +218,10 @@ internal static class Tracker
         double heading = MapState.Player?.Heading ?? 0;
         if (_last is { } prev && prev.Key == key && MapGeo.Angle(prev.Lat, prev.Lon, lat, lon) * map.Info.BaseRadius > 1)
             heading = MapGeo.Heading(prev.Lat, prev.Lon, lat, lon);
-        MapState.Player = new PlayerSpot(key, lat, lon, altitude, heading);
+        // Only hand over a new position when it changed (the open map redraws its shapes when it does).
+        var spot = new PlayerSpot(key, lat, lon, altitude, heading);
+        if (spot != MapState.Player)
+            MapState.Player = spot;
 
         // Fog of war: you "sense" the ground within your sensor range - the ore detectors
         // (scanners) on the ship you're flying, or the fallback setting without any. It's a
@@ -245,7 +256,7 @@ internal static class Tracker
 
     }
 
-    // Sensor range of what you're controlling, re-read every 5 seconds (blocks rarely change).
+    // Sensor range of what you're controlling, re-read every 15 seconds (blocks rarely change; a big ship takes a moment to look through).
     private static object? _rangeFor;
     private static double _range;
     private static long _nextRange;
@@ -262,7 +273,7 @@ internal static class Tracker
         if (ReferenceEquals(top, _rangeFor) && now < _nextRange)
             return _range > 0 ? _range : Settings.RevealMetres;
         _rangeFor = top;
-        _nextRange = now + 5000;
+        _nextRange = now + 15000;
         double best = 0;
         int count = 0;
         try
@@ -308,16 +319,30 @@ internal static class Tracker
                 continue;
             var c = found.Planet.Component;
             var local = WorldTransform.TransformInv(m.Position, found.Planet.Transform);
-            if (local.Length() - c.RadiusWithMaxHills > OverPlanetMetres)
+            double dist = local.Length();
+            // Only markers actually on the planet: no higher than its highest mountains plus a
+            // little, and no more than a little above the ground right under them. Markers out
+            // in space or in orbit are left off the map.
+            if (dist - c.RadiusWithMaxHills > MarkerAboveGroundMetres)
                 continue;
             var (lat, lon) = MapGeo.LatLon(local.X, local.Y, local.Z);
+            string key = KeyFor(c);
+            if (MapState.Planets.TryGetValue(key, out var map))
+            {
+                double ground = map.Info.BaseRadius;
+                try { ground += c.QueryMaterialAndBiome(Point(map, lat, lon), 2, false).SampledHeight; } catch { }
+                if (dist - ground > MarkerAboveGroundMetres)
+                    continue;
+            }
             string desc = m.Description ?? "";
             bool waypoint = desc.Contains("[igm", StringComparison.Ordinal) && desc.Contains("wp=1", StringComparison.Ordinal);
             string name = m.Name ?? "";
-            list.Add(new MapMarker(KeyFor(c), lat, lon, name.Length > 48 ? name[..48] : name, m.Color.R, m.Color.G, m.Color.B, waypoint));
+            list.Add(new MapMarker(key, lat, lon, name.Length > 48 ? name[..48] : name, m.Color.R, m.Color.G, m.Color.B, waypoint));
             if (list.Count >= 500) break;
         }
-        MapState.Markers = list.ToArray();
+        // Only hand over a new list if something changed (the map redraws its shapes when it does).
+        if (!list.SequenceEqual(MapState.Markers))
+            MapState.Markers = list.ToArray();
         if (!_loggedMarkers) { _loggedMarkers = true; Log.Write($"GPS markers read for the map ({list.Count} on planets)."); }
     }
 
@@ -347,9 +372,10 @@ internal static class Tracker
 
     private static void StartLoop()
     {
-        if (_loopRunning || Stopping || !MapState.ViewOpen || MapState.Planets.Values.All(p => p.Wanted.IsEmpty))
+        if (Volatile.Read(ref _loopRunning) != 0 || Stopping || !MapState.ViewOpen || MapState.Planets.Values.All(p => p.Wanted.IsEmpty))
             return;
-        _loopRunning = true;
+        if (Interlocked.Exchange(ref _loopRunning, 1) != 0)
+            return;                                   // started by another thread a moment ago
         Singleton<VRageCore>.Instance.UpdateQueue.Enqueue(SampleFrame);
     }
 
@@ -395,11 +421,11 @@ internal static class Tracker
         }
         if (!more)
         {
-            _loopRunning = false;
+            Interlocked.Exchange(ref _loopRunning, 0);
             return;
         }
         try { Singleton<VRageCore>.Instance.UpdateQueue.Enqueue(SampleFrame); }
-        catch { _loopRunning = false; }
+        catch { Interlocked.Exchange(ref _loopRunning, 0); }
     }
 
     /// <summary>
@@ -429,6 +455,8 @@ internal static class Tracker
         _sampleTicks = 0;
         _nextStats = now + 60_000;
         MapState.TrimMemory();
-        System.Threading.Tasks.Task.Run(MapState.SaveAll);
+        // Once a minute, in the background: work the last minute's route into the fog (a few
+        // dozen short legs - tiny) and save it, so nothing is lost if the game crashes.
+        System.Threading.Tasks.Task.Run(() => MapState.SaveAll(catchUp: true));
     });
 }

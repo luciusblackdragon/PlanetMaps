@@ -76,6 +76,9 @@ public sealed class MapView : UserControl
     private long _lastRender, _renderedVersion = -1;
     private int _knownPlanets = -1;
     private static bool _loggedFirstFrame;
+    private bool _counted;                               // counted as "a map screen is open"
+    private PlayerSpot? _drawnPlayer;                    // what the overlay last showed
+    private MapMarker[]? _drawnMarkers;
 
     public MapView()
     {
@@ -172,8 +175,8 @@ public sealed class MapView : UserControl
         root.Children.Add(_surface);
         Content = root;
 
-        AttachedToVisualTree += (_, _) => { MapState.ViewOpened(); Safe(Start); };
-        DetachedFromVisualTree += (_, _) => { MapState.ViewClosed(); _timer?.Stop(); _timer = null; CancelCaptureKey?.Invoke(); UpdateSettingsText(); };
+        AttachedToVisualTree += (_, _) => Safe(Start);
+        DetachedFromVisualTree += (_, _) => { SetCounted(false); _timer?.Stop(); _timer = null; CancelCaptureKey?.Invoke(); UpdateSettingsText(); };
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -188,8 +191,24 @@ public sealed class MapView : UserControl
         Tick();
     }
 
+    /// <summary>
+    /// Counts this screen as "open" only while it's really on screen. The game can keep a
+    /// closed terminal tab alive but hidden; counting that as open would keep the plugin
+    /// mapping terrain and redrawing in the background, which made the game lag.
+    /// </summary>
+    private void SetCounted(bool on)
+    {
+        if (on == _counted) return;
+        _counted = on;
+        if (on) MapState.ViewOpened(); else MapState.ViewClosed();
+    }
+
     private void Tick()
     {
+        bool visible = IsEffectivelyVisible && TopLevel.GetTopLevel(this) != null;
+        SetCounted(visible);
+        if (!visible)
+            return;                     // hidden: do nothing at all until it's shown again
         RefreshPlanetList();
         if (_map == null)
         {
@@ -213,6 +232,8 @@ public sealed class MapView : UserControl
         bool moved = _dirty && now - _lastRender > 250;
         if ((moved || newData) && !_rendering)
             Render();
+        else if (_frontView is { } fv && !_rendering && (!ReferenceEquals(MapState.Player, _drawnPlayer) || !ReferenceEquals(MapState.Markers, _drawnMarkers)))
+            DrawOverlay(fv);            // you moved or markers changed: redraw just the shapes, not the picture
         ApplyTransforms();
         UpdateStatus();
     }
@@ -354,8 +375,11 @@ public sealed class MapView : UserControl
         double s = d.RadPerPixel / _radPerPixel;
         double dx = MapGeo.WrapLon(d.CenterLon - _lon) / _radPerPixel;
         double dy = (_lat - d.CenterLat) / _radPerPixel;
+        var m = new Matrix(s, 0, 0, s, w / 2 + dx - d.Width / 2.0 * s, h / 2 + dy - d.Height / 2.0 * s);
+        if (c.RenderTransform is MatrixTransform old && old.Matrix == m)
+            return;                     // unchanged: don't make the game's UI redraw for nothing
         c.RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Absolute);
-        c.RenderTransform = new MatrixTransform(new Matrix(s, 0, 0, s, w / 2 + dx - d.Width / 2.0 * s, h / 2 + dy - d.Height / 2.0 * s));
+        c.RenderTransform = new MatrixTransform(m);
     }
 
     /// <summary>
@@ -365,6 +389,8 @@ public sealed class MapView : UserControl
     private void DrawOverlay(MapViewport view)
     {
         _overlay.Children.Clear();
+        _drawnPlayer = MapState.Player;
+        _drawnMarkers = MapState.Markers;
         if (_map == null) return;
         double w = view.Width, h = view.Height;
         string key = _map.Info.Key;
