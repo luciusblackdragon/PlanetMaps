@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- **Fixed: the game could crash when you opened the map after a long flight.** The trail was
+  drawn as one line with up to 1,600 points, more than the game's UI can draw at once. Now only
+  the part of the trail that is on screen is drawn, thinned to at most 240 points.
+
 ## 0.1.3
 
 - Hardening from a full security review: closing the map screen can no longer let an error

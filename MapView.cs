@@ -41,7 +41,7 @@ public sealed class MapView : UserControl
     internal static Action<string>? Log;
 
     private const int MaxRenderWidth = 1600, MaxRenderHeight = 1000;
-    private const int MaxMarkerDots = 40, MaxMarkerLabels = 20, MaxTrailPoints = 800;
+    private const int MaxMarkerDots = 40, MaxMarkerLabels = 20, MaxTrailPoints = 240, MaxTrailLines = 24;
 
     private readonly ComboBox _planetBox = new() { MinWidth = 180 };
     private readonly CheckBox _fogBox = new() { Content = "Fog of war", Foreground = Text() };
@@ -396,25 +396,46 @@ public sealed class MapView : UserControl
         double w = view.Width, h = view.Height;
         string key = _map.Info.Key;
 
-        // Trail, broken where it wraps round the edge of the map.
+        // Trail. The game's UI draws shapes from a small fixed store, and a line with too many
+        // points - or with points far off the screen - overflows it and CRASHES the game. So:
+        // only the stretches of trail that are on screen are drawn (a little past the edge, so
+        // lines run off it cleanly), and those are thinned to a couple of hundred points in all.
         var trail = _map.Trail();
-        var line = new List<Point>();
-        void Flush()
-        {
-            if (line.Count > 1)
-                _overlay.Children.Add(new Polyline { Points = line.ToList(), Stroke = new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xD0, 0x40)), StrokeThickness = 2 });
-            line.Clear();
-        }
+        const double Edge = 60;                  // how far past the screen edge a point still counts as "on screen"
+        var runs = new List<List<Point>>();      // each run is one unbroken stretch of line
+        List<Point>? run = null;
         Point? last = null;
-        for (int i = 0; i < trail.Length; i += Math.Max(1, trail.Length / MaxTrailPoints))
+        for (int i = 0; i < trail.Length; i++)
         {
             var (x, y) = view.ToScreen(trail[i].Lat, trail[i].Lon);
+            bool sound = double.IsFinite(x) && double.IsFinite(y);
+            bool onScreen = sound && x > -Edge && y > -Edge && x < w + Edge && y < h + Edge;
             var p = new Point(x, y);
-            if (last is { } l && Math.Abs(l.X - p.X) > w / 2) Flush();
-            line.Add(p);
-            last = p;
+            // A jump of more than half the map means the trail wrapped round its edge: break the line.
+            if (!onScreen || (last is { } l && Math.Abs(l.X - p.X) > w / 2))
+                run = null;
+            if (onScreen)
+            {
+                if (run == null) runs.Add(run = new List<Point>());
+                run.Add(p);
+            }
+            last = sound ? p : null;
         }
-        Flush();
+        int total = runs.Sum(r => r.Count);
+        int step = Math.Max(1, (total + MaxTrailPoints - 1) / MaxTrailPoints);     // (rounded UP, so never more than the limit)
+        var stroke = new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xD0, 0x40));
+        int lines = 0;
+        foreach (var each in runs)
+        {
+            if (each.Count < 2 || lines >= MaxTrailLines) continue;
+            var thinned = new List<Point>();
+            for (int i = 0; i < each.Count; i += step)
+                thinned.Add(each[i]);
+            if ((each.Count - 1) % step != 0)
+                thinned.Add(each[^1]);           // always end where the stretch really ends
+            _overlay.Children.Add(new Polyline { Points = thinned, Stroke = stroke, StrokeThickness = 2 });
+            lines++;
+        }
 
         // GPS markers on this planet that are in view: the waypoint first, then nearest the centre.
         var shown = MapState.Markers
