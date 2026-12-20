@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- **Fixed: the system map's "You are here" box stayed on screen over the planet map.** The game
+  draws that box on a layer shared by every tab in its Map section. It is now hidden while the
+  planet map is showing, and untouched on the game's own tabs.
+
 ## 0.2.0
 
 - **Fixed: the map was not being uncovered as you flew.** Only ground inside your sensor range

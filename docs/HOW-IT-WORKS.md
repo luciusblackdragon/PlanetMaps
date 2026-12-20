@@ -30,6 +30,7 @@ and the game carries on.
 | Mapping (fog of war, terrain, markers) | Tracks you, uncovers the map, asks the game for terrain, reads markers | `Game\Tracker.cs` |
 | Planet map tab (terminal) | Adds the **Planet map** tab to the terminal's Map section | `Game\MapTab.cs` |
 | Map key (open/close) | Opens and closes the map on a key press; changing the key | `Game\MapKey.cs` (needs the tab) |
+| No system-map 'You are here' box on the planet map | Hides the game's own "You are here" box while the planet map is showing | `Game\SystemMapOverlay.cs` (needs the tab) |
 
 ## The map itself
 
@@ -145,6 +146,7 @@ All hooks are **postfixes**: they run after the game's own code and cannot skip 
 | `GPSMarkerRenderSessionComponent.DrawHUDMarkers` | A once-a-second step that already knows the local player | The game's thread |
 | `TerminalScreenViewModel.BuildScreenTree` | Add the Planet map tab | The game's UI thread |
 | `TerminalSubScreen.RefreshLocalizedHeader` | Keep the tab's title | Same |
+| `MapOverlayView.OnFrameUpdate` (the game's Map-section layer, 60 times a second) | Hide its "You are here" box again, only while the planet map is showing | Screen thread |
 | `InputDeviceManager.OnBeforeProcessInput` (event) | Read the map key | The game's input step |
 
 It also reads private fields of the game by name (the marker renderer's players, data and
@@ -160,6 +162,7 @@ switches the feature off instead of breaking the game.
 | `Game\Tracker.cs` | Your position, planets, markers, fog notes, terrain questions | Game's thread |
 | `Game\MapTab.cs` | The Planet map tab in the terminal | Game's thread |
 | `Game\MapKey.cs` | The map key and changing it | Input step, screen thread, game's thread |
+| `Game\SystemMapOverlay.cs` | Keeps the system map's "You are here" box off the planet map | Screen thread |
 | `MapState.cs` | What is known right now, shared between threads; terrain requests; saving | Any |
 | `PlanetMap.cs` | One planet: terrain tiles, scanned and seen bits, trail | Any (thread-safe) |
 | `MapGeo.cs` | Map maths (latitude, longitude, levels, tiles) | Any |

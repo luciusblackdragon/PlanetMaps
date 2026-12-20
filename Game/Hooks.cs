@@ -19,13 +19,14 @@ namespace PlanetMaps.Game;
 [FeatureDeclarations]
 internal static class Hooks
 {
-    public static Feature Mapping = null!, Tab = null!, Key = null!;
+    public static Feature Mapping = null!, Tab = null!, Key = null!, Overlay = null!;
 
     public static void Declare()
     {
         Mapping = Feature.Define("Mapping (fog of war, terrain, markers)", Tracker.Declare);
         Tab = Feature.Define("Planet map tab (terminal)", MapTab.Declare);
         Key = Feature.Define("Map key (open/close)", MapKey.Declare, Tab);
+        Overlay = Feature.Define("No system-map 'You are here' box on the planet map", SystemMapOverlay.Declare, Tab);
     }
 
     /// <summary>Once a second, on the game's thread.</summary>
