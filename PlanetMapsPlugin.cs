@@ -1,3 +1,17 @@
+// =====================================================================================
+// PlanetMapsPlugin.cs - the plugin's entry point and heartbeat
+// -------------------------------------------------------------------------------------
+// IN PLAIN ENGLISH
+//   The game's plugin loader creates one PlanetMapsPlugin when the game starts. This file:
+//     - starts a once-a-second timer;
+//     - waits until the game engine is really running (the game starts twice, and only the
+//       second process is the real one), then opens the log and switches the features on
+//       (Game\Hooks.cs lists them);
+//     - once a second, hands a small job to the game's own thread (so game data is only ever
+//       touched there): refresh the world, then run the feature ticks;
+//     - on shutdown, stops everything and saves the maps one last time.
+//   It does no networking and never changes game files.
+// =====================================================================================
 using Keen.VRage.Core;
 using Keen.VRage.Core.Plugins;
 using Keen.VRage.Library.Utils;
@@ -8,7 +22,8 @@ namespace PlanetMaps;
 /// <summary>
 /// SE2 prototype: PlanetMaps.
 ///
-/// TODO: one paragraph on what the player experiences and how the prototype does it.
+/// Planet Maps gives every planet and moon a map (terrain, fog of war, your trail and GPS
+/// markers) that opens on a key press or from the terminal's Map section.
 ///
 /// Layout (keeps game updates cheap - see the skill's "Surviving game updates"):
 ///   Game\      the ONLY code that touches the game: feature declarations + hooks (Game\Hooks.cs)
@@ -21,9 +36,9 @@ namespace PlanetMaps;
 /// </summary>
 public class PlanetMapsPlugin : IPlugin, IDisposable
 {
-    private readonly Timer _timer;
-    private bool _installed;
-    private int _tickQueued;
+    private readonly Timer _timer;            // the once-a-second heartbeat (see Pump)
+    private bool _installed;                // true once the log is open and the features are installed
+    private int _tickQueued;                // 1 while a tick is waiting on the game's thread (so they never pile up)
     private volatile bool _disposed;
 
     public PlanetMapsPlugin(PluginHost host)
@@ -34,6 +49,7 @@ public class PlanetMapsPlugin : IPlugin, IDisposable
         _timer = new Timer(_ => Pump(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1));
     }
 
+    /// <summary>The heartbeat (runs on a thread-pool thread): installs once the engine is up, then queues the 1 Hz tick onto the game's thread. Never throws.</summary>
     private void Pump()
     {
         try
@@ -80,6 +96,7 @@ public class PlanetMapsPlugin : IPlugin, IDisposable
             Log.Flush();
     }
 
+    /// <summary>Keeps only the 10 newest log files of this plugin (the one just opened counts as one).</summary>
     private static void DeleteOldLogs()
     {
         try
@@ -97,6 +114,7 @@ public class PlanetMapsPlugin : IPlugin, IDisposable
         }
     }
 
+    /// <summary>Game is closing: stop the timer and the map key, then save fog and trails one last time.</summary>
     public void Dispose()
     {
         _disposed = true;

@@ -30,17 +30,23 @@ internal sealed record MarkRequest(string PlanetKey, double Lat, double Lon, str
 
 internal static class MapState
 {
+    // Most terrain tiles kept in memory per planet; older unused ones are dropped (see TrimMemory).
     private const int MaxTilesInMemory = 320;      // ~60 MB
+    // How long a request for a tile stays alive unless the map asks again.
     private static readonly TimeSpan WantedFor = TimeSpan.FromSeconds(15);
 
+    /// <summary>Every planet in the current world that has a map, by its private key.</summary>
     public static readonly ConcurrentDictionary<string, PlanetMap> Planets = new();
 
+    // The latest player position and GPS markers, replaced whole (never edited in place),
+    // so the game's thread can write and the screen can read without locks.
     private static volatile PlayerSpot? _player;
     private static volatile MapMarker[] _markers = Array.Empty<MapMarker>();
 
     public static PlayerSpot? Player { get => _player; set => _player = value; }
     public static MapMarker[] Markers { get => _markers; set => _markers = value ?? Array.Empty<MapMarker>(); }
 
+    /// <summary>"Add a GPS marker" clicks waiting for the game's thread to carry them out.</summary>
     public static readonly ConcurrentQueue<MarkRequest> MarkRequests = new();
 
     private static int _openViews;
@@ -102,8 +108,10 @@ internal static class MapState
     /// <summary>Short messages for the log (no names or positions).</summary>
     public static Action<string>? Log;
 
+    // Tiles currently being read from disk, so the same tile isn't read twice at once.
     private static readonly ConcurrentDictionary<(string, TileKey), bool> Loading = new();
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
+    /// <summary>Milliseconds since the plugin started (a steady clock for "last used" times).</summary>
     public static long Now => Clock.ElapsedMilliseconds;
 
     // ---------------------------------------------------------------- planets

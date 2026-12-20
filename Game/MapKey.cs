@@ -35,9 +35,10 @@ namespace PlanetMaps.Game;
 
 internal static class MapKey
 {
-    private static Feature _feature = null!;
+    private static Feature _feature = null!;       // the "Map key" feature (an error here switches only the key off)
+    // _hooked: keyboard listener installed; _wasDown: key was down last frame (to catch the press only once).
     private static bool _hooked, _wasDown, _loggedOpen;
-    private static string _keyName = "";
+    private static string _keyName = "";           // the key name last turned into _key (re-done when the setting changes)
     private static DigitalInput _key;
 
     // Changing the key: every keyboard key the game knows, by name.
@@ -68,6 +69,7 @@ internal static class MapKey
         Log.Write($"Map key ready ({Short(Settings.Key)}).");
     });
 
+    /// <summary>Stops listening to the keyboard (plugin shutting down).</summary>
     public static void Unhook()
     {
         try
@@ -134,6 +136,7 @@ internal static class MapKey
         }));
     });
 
+    /// <summary>True when a text box has the keyboard, so the map key is left alone.</summary>
     private static bool IsTyping()
     {
         var window = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
@@ -159,6 +162,7 @@ internal static class MapKey
 
     // ---------------------------------------------------------------- changing the key
 
+    /// <summary>Starts "press a key to change the map key": the next input frames look for a new key press.</summary>
     private static void BeginCapture(Action<string?> done)
     {
         _allKeys ??= typeof(KeyboardInputs).GetFields(BindingFlags.Public | BindingFlags.Static)
@@ -169,6 +173,7 @@ internal static class MapKey
         _capture = done;
     }
 
+    /// <summary>Watches every keyboard key for a fresh press and reports its name (Esc cancels).</summary>
     private static void Capture(InputDeviceManager dm, Action<string?> done)
     {
         var keys = _allKeys!;

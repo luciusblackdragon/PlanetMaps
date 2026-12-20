@@ -18,9 +18,11 @@ namespace PlanetMaps;
 
 internal static class Settings
 {
+    /// <summary>The map key used when nothing valid is saved.</summary>
     public const string DefaultKey = "Keyboard::Insert";
-    private const int MaxFileBytes = 4096;
+    private const int MaxFileBytes = 4096;           // a bigger settings.txt is ignored (it should be a few dozen bytes)
 
+    // Settings are read from several threads (game, screen); Lock guards the values below.
     private static readonly object Lock = new();
     private static bool _loaded;
     private static string _key = DefaultKey;
@@ -32,6 +34,7 @@ internal static class Settings
 
     private static string FilePath => Path.Combine(MapFiles.Root, "settings.txt");
 
+    // Reading any setting loads the file first (once).
     public static string Key { get { Load(); lock (Lock) return _key; } }
     public static bool Fog { get { Load(); lock (Lock) return _fog; } }
     public static int RevealMetres { get { Load(); lock (Lock) return _reveal; } }
@@ -39,10 +42,12 @@ internal static class Settings
     /// <summary>Raised (on whichever thread changed it) after a setting changes.</summary>
     public static event Action? Changed;
 
+    // Changing a setting stores it, rewrites settings.txt and tells listeners. Reveal range is kept within 50 m to 5 km.
     public static void SetKey(string key) { Load(); lock (Lock) _key = key; Save(); }
     public static void SetFog(bool on) { Load(); lock (Lock) _fog = on; Save(); }
     public static void SetReveal(int metres) { Load(); lock (Lock) _reveal = Math.Clamp(metres, 50, 5000); Save(); }
 
+    /// <summary>Reads settings.txt once. Unknown lines and bad values are skipped, so the defaults stay.</summary>
     private static void Load()
     {
         lock (Lock)
@@ -80,6 +85,7 @@ internal static class Settings
         s.Length < 48 && (s.StartsWith("Keyboard::", StringComparison.Ordinal) || s.StartsWith("Mouse::", StringComparison.Ordinal))
         && s[(s.IndexOf("::", StringComparison.Ordinal) + 2)..] is { Length: > 0 } k && k.All(char.IsLetterOrDigit);
 
+    /// <summary>Writes all three settings back to settings.txt (best effort: a failure is logged and the setting still applies for this session).</summary>
     private static void Save()
     {
         string text;

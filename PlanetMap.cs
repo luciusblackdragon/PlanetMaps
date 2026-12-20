@@ -69,6 +69,7 @@ internal sealed class PlanetMap
     public readonly ConcurrentDictionary<(int X, int Y), byte[]> Fog = new();
 
     /// <summary>Your trail, oldest first: (latitude, longitude) in radians.</summary>
+    // (guarded by _trailLock: the game's thread adds points, the screen and saver read them)
     private readonly List<(float Lat, float Lon)> _trail = new();
     private readonly object _trailLock = new();
     public const int MaxTrailPoints = 50_000;
@@ -88,12 +89,14 @@ internal sealed class PlanetMap
 
     // ---------------------------------------------------------------- heights
 
+    /// <summary>Squeezes a height in metres into 1..65535 (0 is kept for "not asked yet").</summary>
     public ushort EncodeHeight(double metres)
     {
         double f = Info.HeightRange > 0 ? metres / Info.HeightRange : 0;
         return (ushort)(1 + Math.Clamp(Math.Round(f * 65534), 0, 65534));
     }
 
+    /// <summary>The reverse of <see cref="EncodeHeight"/>: metres above the lowest ground.</summary>
     public double DecodeHeight(ushort value) => (value - 1) / 65534.0 * Info.HeightRange;
 
     /// <summary>Height of sea level above the lowest ground (metres).</summary>
@@ -224,6 +227,7 @@ internal sealed class PlanetMap
 
     // ---------------------------------------------------------------- trail
 
+    /// <summary>Adds a point to the trail; when it is full (50,000 points) the oldest tenth is forgotten.</summary>
     public void AddTrailPoint(double lat, double lon)
     {
         lock (_trailLock)
@@ -235,6 +239,7 @@ internal sealed class PlanetMap
         FogDirty = true;
     }
 
+    /// <summary>A copy of the trail, safe to read on any thread.</summary>
     public (float Lat, float Lon)[] Trail()
     {
         lock (_trailLock)

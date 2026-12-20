@@ -12,6 +12,11 @@
 //   "<planet id>" is a scrambled code made from the planet's game id and its world seed. It
 //   contains no names, so nothing about you or your worlds is readable from folder names.
 //
+//   Other files here: fog.bin.tmp / L_X_Y.bin.tmp (a save in progress; a save writes to a
+//   .tmp file first and then swaps it in, so a crash never leaves a half-written map) and
+//   fog.bin.bad (a fog file that could not be read; kept, never deleted). settings.txt, in
+//   the folder above, is handled by Settings.cs.
+//
 //   Files are only ever read back by this plugin, and every number in them is checked
 //   (sizes, counts, ranges) before it's used, so a damaged or tampered file is simply
 //   ignored - it can't crash the game or make the plugin use huge amounts of memory.
@@ -23,17 +28,20 @@ namespace PlanetMaps;
 
 internal static class MapFiles
 {
+    // Every file starts with a fixed number that says what it is; anything else is rejected.
     private const uint FogMagic = 0x31464D50;     // "PMF1"
     private const uint TileMagic = 0x32544D50;    // "PMT2"
 
     // Only one fog save at a time (the minute save and the exit save could otherwise collide).
     private static readonly object SaveLock = new();
+    // Largest file we will even open (a real fog file is far smaller): bigger means damaged.
     private const long MaxFogFile = 64L * 1024 * 1024;
     private const long MaxTileFile = 1024 * 1024;
 
     /// <summary>Called with a short message (no names or positions) when something goes wrong.</summary>
     public static Action<string>? Problem;
 
+    /// <summary>The plugin's folder under %APPDATA% (settings, maps and the log all live here).</summary>
     public static string Root => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SpaceEngineers2", "PlanetMaps");
 
@@ -45,6 +53,7 @@ internal static class MapFiles
         return Path.Combine(Root, "planets", key);
     }
 
+    // Where one planet's fog file and one terrain tile live. Tile names are only numbers.
     private static string FogPath(PlanetMap map) => Path.Combine(PlanetFolder(map.Info.Key), "fog.bin");
 
     private static string TilePath(PlanetMap map, TileKey k) =>
@@ -101,6 +110,11 @@ internal static class MapFiles
         }
     }
 
+    /// <summary>
+    /// Reads a planet's saved fog and trail into <paramref name="map"/>. Every size, count and
+    /// range is checked first; a damaged file is renamed to fog.bin.bad and ignored. Called
+    /// once per planet, on the game's thread, the first time the planet is seen.
+    /// </summary>
     public static void LoadFog(PlanetMap map)
     {
         string path = FogPath(map);
@@ -157,6 +171,7 @@ internal static class MapFiles
 
     // ---------------------------------------------------------------- terrain cache
 
+    /// <summary>Caches one finished terrain tile on disk (compressed, via a .tmp file). Runs on a background thread; failure only costs re-asking the game.</summary>
     public static void SaveTile(PlanetMap map, TileKey key, TerrainTile tile)
     {
         try
@@ -227,6 +242,7 @@ internal static class MapFiles
 
     // ---------------------------------------------------------------- compression
 
+    /// <summary>Compresses bytes (fast, small result).</summary>
     private static byte[] Deflate(byte[] data)
     {
         using var output = new MemoryStream();

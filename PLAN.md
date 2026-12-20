@@ -1,4 +1,11 @@
-# Maps - plan (Phase 1 built as Planet Maps 0.1.0; Phase 2 sharing not started)
+# Maps - PLAN (a design note, not a description of the plugin)
+
+> **Status.** This is the original plan, kept for reference. It is NOT documentation of what the
+> plugin does: see the [README](README.md) for that. Phase 1 (local maps) was built as Planet Maps;
+> where it differs from this plan, the README and the code win. For example, the default key is
+> Insert (not Home), maps are stored under `%APPDATA%\SpaceEngineers2\PlanetMaps\planets\<code>\`,
+> the map is a tab in the terminal, and discoveries, contracts, fast-travel points, contours,
+> and the whole of Phase 1.5 and Phase 2 (sharing, export/import, server plugin) are **not built**.
 
 A Space Engineers 2 plugin that maps planets as you fly over them, keeps the maps on your PC,
 shows them full-screen on a key press with your points of interest, and later shares them

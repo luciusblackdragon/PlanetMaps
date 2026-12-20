@@ -176,7 +176,8 @@ public sealed class MapView : UserControl
         Content = root;
 
         AttachedToVisualTree += (_, _) => Safe(Start);
-        DetachedFromVisualTree += (_, _) => { SetCounted(false); _timer?.Stop(); _timer = null; CancelCaptureKey?.Invoke(); UpdateSettingsText(); };
+        // Screen closed or hidden: stop counting as open, stop the redraw timer, stop waiting for a key press.
+        DetachedFromVisualTree += (_, _) => Safe(() => { SetCounted(false); _timer?.Stop(); _timer = null; CancelCaptureKey?.Invoke(); UpdateSettingsText(); });
     }
 
     // ---------------------------------------------------------------- lifecycle

@@ -51,14 +51,17 @@ internal static class Tracker
     /// (terrain isn't needed otherwise). Small, so flying with the map open stays smooth.
     /// </summary>
     private const double SampleBudgetMs = 0.75;
-    private static long _nextMarkers;
+    private static long _nextMarkers;            // next time (ms) to re-read the GPS markers
 
-    private static Feature _feature = null!;
+    private static Feature _feature = null!;       // the "Mapping" feature: everything here runs inside its Run(), so an error switches only it off
+
+    // Private fields of the game's GPS marker renderer, found by name when the feature is checked.
     private static FieldInfo? _players, _playerData, _config;
     private static FieldInfo? _waterHeights;       // PlanetaryWaterComponent._biomeToWaterHeight (optional)
 
-    private static Session? _session;
-    private static long _nextTrack;
+    private static Session? _session;             // the world we are tracking (a new one means: save and start afresh)
+    private static long _nextTrack;               // next time (ms) for the once-a-second step
+    // Where you were a second ago (for the route), and the last trail point added.
     private static (string Key, double Lat, double Lon)? _last;
     private static (double Lat, double Lon)? _lastTrail;
 
@@ -70,6 +73,7 @@ internal static class Tracker
     private static long _sampled, _sampleTicks, _nextStats;
     private static bool _loggedPlayer, _loggedMarkers, _loggedSampling;
 
+    /// <summary>Tells the plugin which game method to hook (after the GPS markers are drawn) and which game members must exist.</summary>
     public static void Declare(Feature f)
     {
         _feature = f;
@@ -92,9 +96,9 @@ internal static class Tracker
         _feature.Run(() => Track(__instance, now));
     }
 
+    /// <summary>The once-a-second step, on the game's thread: notices world changes, planets, your position, markers and marker requests.</summary>
     private static void Track(GPSMarkerRenderSessionComponent __instance, long now)
     {
-
         Sessions.Refresh();
         if (Sessions.Client is not { } session)
             return;
@@ -156,6 +160,7 @@ internal static class Tracker
         return Convert.ToHexString(hash, 0, 10).ToLowerInvariant();
     }
 
+    /// <summary>Reads a planet's fixed facts from the game (radii, ocean, snow per biome). Optional parts fall back to "none" if the game changed.</summary>
     private static PlanetInfo ReadInfo(string key, VoxelPlanetComponent c)
     {
         double inner = c.AtmosphereRadius;           // the game's name; it's the lowest possible ground

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- Hardening from a full security review: closing the map screen can no longer let an error
+  reach the game.
+- Documentation corrected against the code (scanner refresh is every 15 s, markers are read
+  within 1 km and only while the map is open, maps are kept per planet).
+
 ## 0.1.2
 
 - **Fixed: more lag while flying.** The game can keep a closed terminal tab alive but hidden,
