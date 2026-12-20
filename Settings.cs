@@ -6,13 +6,12 @@
 //
 //     key=Keyboard::Insert     the key that opens/closes the map (change it in the map's
 //                              settings, or here; any key name the game uses)
-//     fog=on                   on = fog of war; off = show the whole planet clearly
 //     reveal=300               sensing range without a scanner (on foot, or a ship with no
 //                              ore detector switched on), in metres. With scanners, their
 //                              own range is used.
 //
 //   The file is small, read once, and every value is checked: anything odd is ignored and
-//   the default used instead.
+//   the default used instead. (An old "fog=" line is ignored: fog of war is always on.)
 // =====================================================================================
 namespace PlanetMaps;
 
@@ -26,7 +25,6 @@ internal static class Settings
     private static readonly object Lock = new();
     private static bool _loaded;
     private static string _key = DefaultKey;
-    private static bool _fog = true;
     private static int _reveal = 300;
 
     /// <summary>Called with a short message when the file can't be read or written.</summary>
@@ -36,7 +34,6 @@ internal static class Settings
 
     // Reading any setting loads the file first (once).
     public static string Key { get { Load(); lock (Lock) return _key; } }
-    public static bool Fog { get { Load(); lock (Lock) return _fog; } }
     public static int RevealMetres { get { Load(); lock (Lock) return _reveal; } }
 
     /// <summary>Raised (on whichever thread changed it) after a setting changes.</summary>
@@ -44,7 +41,6 @@ internal static class Settings
 
     // Changing a setting stores it, rewrites settings.txt and tells listeners. Reveal range is kept within 50 m to 5 km.
     public static void SetKey(string key) { Load(); lock (Lock) _key = key; Save(); }
-    public static void SetFog(bool on) { Load(); lock (Lock) _fog = on; Save(); }
     public static void SetReveal(int metres) { Load(); lock (Lock) _reveal = Math.Clamp(metres, 50, 5000); Save(); }
 
     /// <summary>Reads settings.txt once. Unknown lines and bad values are skipped, so the defaults stay.</summary>
@@ -68,7 +64,6 @@ internal static class Settings
                     switch (name)
                     {
                         case "key" when IsKeyName(value): _key = value; break;
-                        case "fog": _fog = !value.Equals("off", StringComparison.OrdinalIgnoreCase); break;
                         case "reveal" when int.TryParse(value, out int m) && m is >= 50 and <= 5000: _reveal = m; break;
                     }
                 }
@@ -85,12 +80,12 @@ internal static class Settings
         s.Length < 48 && (s.StartsWith("Keyboard::", StringComparison.Ordinal) || s.StartsWith("Mouse::", StringComparison.Ordinal))
         && s[(s.IndexOf("::", StringComparison.Ordinal) + 2)..] is { Length: > 0 } k && k.All(char.IsLetterOrDigit);
 
-    /// <summary>Writes all three settings back to settings.txt (best effort: a failure is logged and the setting still applies for this session).</summary>
+    /// <summary>Writes the settings back to settings.txt (best effort: a failure is logged and the setting still applies for this session).</summary>
     private static void Save()
     {
         string text;
         lock (Lock)
-            text = $"key={_key}\nfog={(_fog ? "on" : "off")}\nreveal={_reveal}\n";
+            text = $"key={_key}\nreveal={_reveal}\n";
         try
         {
             Directory.CreateDirectory(MapFiles.Root);

@@ -68,6 +68,13 @@ internal sealed class PlanetMap
     /// <summary>Fog tiles: one bit per cell, 1 = you've been near. Same tiling as the terrain at <see cref="FogLevel"/>.</summary>
     public readonly ConcurrentDictionary<(int X, int Y), byte[]> Fog = new();
 
+    /// <summary>
+    /// "Seen" tiles: one bit per cell, 1 = you have seen this ground by eye (from the air or
+    /// on foot), though your sensors never reached it. Same layout as <see cref="Fog"/>, which
+    /// holds the ground your sensors DID reach ("scanned"). Scanned ground counts as seen too.
+    /// </summary>
+    public readonly ConcurrentDictionary<(int X, int Y), byte[]> Seen = new();
+
     /// <summary>Your trail, oldest first: (latitude, longitude) in radians.</summary>
     // (guarded by _trailLock: the game's thread adds points, the screen and saver read them)
     private readonly List<(float Lat, float Lon)> _trail = new();
@@ -150,24 +157,39 @@ internal sealed class PlanetMap
 
     private static int FogIndex(int cx, int cy) => (cy % MapGeo.TileSize) * MapGeo.TileSize + cx % MapGeo.TileSize;
 
-    /// <summary>Have you been near this spot?</summary>
-    public bool IsRevealed(double lat, double lon)
+    /// <summary>Has this spot been scanned (within your sensor range at some time)?</summary>
+    public bool IsRevealed(double lat, double lon) => Has(Fog, lat, lon);
+
+    /// <summary>
+    /// How well you know this spot: 0 = undiscovered, 1 = seen by eye only, 2 = scanned.
+    /// </summary>
+    public int Known(double lat, double lon) => Has(Fog, lat, lon) ? 2 : Has(Seen, lat, lon) ? 1 : 0;
+
+    private bool Has(ConcurrentDictionary<(int X, int Y), byte[]> layer, double lat, double lon)
     {
         int cx = MapGeo.Column(FogLevel, lon), cy = MapGeo.Row(FogLevel, lat);
-        if (!Fog.TryGetValue((cx / MapGeo.TileSize, cy / MapGeo.TileSize), out var bits))
+        if (!layer.TryGetValue((cx / MapGeo.TileSize, cy / MapGeo.TileSize), out var bits))
             return false;
         int i = FogIndex(cx, cy);
         return (bits[i >> 3] & (1 << (i & 7))) != 0;
     }
 
     /// <summary>
-    /// Clears the fog along the path from one point to another, in a band
-    /// <paramref name="radiusMetres"/> wide on each side, so no gaps are left between updates.
-    /// Cheap enough to run every second even with a large radius: each row of cells is
-    /// worked out with one formula and filled as a run, not cell by cell. Call it off the
-    /// game's thread (the tracker does).
+    /// Uncovers the map along the path from one point to another, in two bands: the ground
+    /// within <paramref name="scanMetres"/> of the path becomes "scanned", and the ground within
+    /// <paramref name="seenMetres"/> becomes "seen". No gaps are left between updates.
+    /// Cheap enough for a large radius: each row of cells is worked out with one formula and
+    /// filled as a run, not cell by cell. Call it off the game's thread (the tracker does).
     /// </summary>
-    public void RevealPath(double lat1, double lon1, double lat2, double lon2, double radiusMetres)
+    public void RevealPath(double lat1, double lon1, double lat2, double lon2, double scanMetres, double seenMetres)
+    {
+        Uncover(Fog, lat1, lon1, lat2, lon2, scanMetres);
+        if (seenMetres > scanMetres)
+            Uncover(Seen, lat1, lon1, lat2, lon2, seenMetres);
+        FogDirty = true;
+    }
+
+    private void Uncover(ConcurrentDictionary<(int X, int Y), byte[]> layer, double lat1, double lon1, double lat2, double lon2, double radiusMetres)
     {
         double r = Info.BaseRadius;
         if (r <= 0 || radiusMetres <= 0)
@@ -178,12 +200,11 @@ internal sealed class PlanetMap
         for (int s = 0; s <= steps; s++)
         {
             var (lat, lon) = s == 0 ? (lat1, lon1) : s == steps ? (lat2, lon2) : MapGeo.Between(lat1, lon1, lat2, lon2, (double)s / steps);
-            RevealDisc(lat, lon, radius);
+            RevealDisc(layer, lat, lon, radius);
         }
-        FogDirty = true;
     }
 
-    private void RevealDisc(double lat0, double lon0, double radius)
+    private void RevealDisc(ConcurrentDictionary<(int X, int Y), byte[]> layer, double lat0, double lon0, double radius)
     {
         int level = FogLevel;
         int w = MapGeo.CellsAround(level), h = MapGeo.CellsPoleToPole(level);
@@ -191,7 +212,7 @@ internal sealed class PlanetMap
         double cosR = Math.Cos(radius), sin0 = Math.Sin(lat0), cos0 = Math.Cos(lat0);
         int rows = (int)Math.Ceiling(radius / cellAngle) + 1;
         int cy0 = MapGeo.Row(level, lat0);
-        SetRun(cy0, MapGeo.Column(level, lon0), 1, w);     // always the spot you're over, however small the circle
+        SetRun(layer, cy0, MapGeo.Column(level, lon0), 1, w);     // always the spot you're over, however small the circle
 
         for (int cy = Math.Max(0, cy0 - rows); cy <= Math.Min(h - 1, cy0 + rows); cy++)
         {
@@ -203,24 +224,29 @@ internal sealed class PlanetMap
             double half = c < -1 ? Math.PI : Math.Acos(c);
             int count = Math.Min(w, (int)Math.Ceiling(2 * half / cellAngle) + 1);
             int start = MapGeo.Column(level, lon0 - half);
-            SetRun(cy, start, count, w);
+            SetRun(layer, cy, start, count, w);
         }
     }
 
-    /// <summary>Marks <paramref name="count"/> cells of a row as explored, from column <paramref name="start"/> (wrapping round).</summary>
-    private void SetRun(int cy, int start, int count, int w)
+    /// <summary>Marks <paramref name="count"/> cells of a row in a layer, from column <paramref name="start"/> (wrapping round).</summary>
+    private static void SetRun(ConcurrentDictionary<(int X, int Y), byte[]> layer, int cy, int start, int count, int w)
     {
         int ty = cy / MapGeo.TileSize, rowInTile = cy % MapGeo.TileSize;
         int done = 0;
         while (done < count)
         {
             int cx = (start + done) % w;
+            if (cx < 0) cx += w;
             int inTile = Math.Min(count - done, MapGeo.TileSize - cx % MapGeo.TileSize);
-            var bits = Fog.GetOrAdd((cx / MapGeo.TileSize, ty), _ => new byte[TerrainTile.Cells / 8]);
-            int first = rowInTile * MapGeo.TileSize + cx % MapGeo.TileSize;
+            var bits = layer.GetOrAdd((cx / MapGeo.TileSize, ty), _ => new byte[TerrainTile.Cells / 8]);
+            int i = rowInTile * MapGeo.TileSize + cx % MapGeo.TileSize, end = i + inTile;
             lock (bits)
-                for (int i = first; i < first + inTile; i++)
-                    bits[i >> 3] |= (byte)(1 << (i & 7));
+            {
+                // Whole bytes at a time where possible (the "seen" circle can be hundreds of cells wide).
+                for (; i < end && (i & 7) != 0; i++) bits[i >> 3] |= (byte)(1 << (i & 7));
+                for (; i + 8 <= end; i += 8) bits[i >> 3] = 0xFF;
+                for (; i < end; i++) bits[i >> 3] |= (byte)(1 << (i & 7));
+            }
             done += inTile;
         }
     }

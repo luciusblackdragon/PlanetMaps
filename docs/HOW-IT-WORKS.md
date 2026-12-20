@@ -27,7 +27,7 @@ and the game carries on.
 
 | Feature | What it does | Source |
 |---|---|---|
-| Mapping (fog of war, terrain, markers) | Tracks you, clears fog, asks the game for terrain, reads markers | `Game\Tracker.cs` |
+| Mapping (fog of war, terrain, markers) | Tracks you, uncovers the map, asks the game for terrain, reads markers | `Game\Tracker.cs` |
 | Planet map tab (terminal) | Adds the **Planet map** tab to the terminal's Map section | `Game\MapTab.cs` |
 | Map key (open/close) | Opens and closes the map on a key press; changing the key | `Game\MapKey.cs` (needs the tab) |
 
@@ -46,36 +46,54 @@ The whole-planet level always comes first, so there is always a complete (if blu
 Finished tiles are saved to disk. Tiles that were saved before are read back on a background
 thread instead of being asked again.
 
-The picture is made on a background thread: up to four times a second while you move or zoom,\nand once a second when new terrain, fog or markers arrive. It is not redrawn when nothing\nchanged. It is made like this:
+The picture is made on a background thread: up to four times a second while you move or zoom,
+and once a second when new terrain, fog or markers arrive. It is not redrawn when nothing
+changed. It is made like this:
 
 - Height picks a colour (greens, browns, greys, white peaks), with a gentle tint per biome,
   whitened by the biome's snow amount. Water below the ocean level is blue, darker with depth.
 - Hill shading lights slopes from the north-west.
 - Where a sharp tile isn't ready yet, the next coarser one is used, so the map never has holes.
+- Fog of war decides how each cell is drawn: undiscovered ground is a flat dark colour,
+  nothing else; seen ground is drawn at half strength, faded towards that dark colour; scanned
+  ground is drawn in full.
 
-Your position, trail and markers are drawn as a few dozen shapes on top of the picture, and are
-redrawn on their own (without redrawing the picture) when you move.
+Your position and markers are drawn as a few dozen shapes on top of the picture, and are
+redrawn on their own (without redrawing the picture) when you move. A **map key** in the
+bottom-left corner names the three shades. Your trail is not drawn (see below).
 
 ## Fog of war
 
-Fog is kept at cells of about 50 m, one bit each, in tiles.
+Fog of war is always on. It has three states for every cell: **undiscovered**, **seen** and
+**scanned**. It is kept at cells of about 50 m, one bit each, in tiles: one set of tiles for
+scanned ground and one for seen ground. Scanned ground counts as seen too.
 
 Once a second the plugin takes your position and notes the **whole line** from the previous
-position to the new one, with how far your sensors reach. While the map is **closed**, that note
-is all it does (a few numbers a second). The fog along the notes is cleared when the map is
-opened, once a minute in the background (so it can be saved), when you leave the world, when the
-game closes, or when more than an hour of notes has piled up. Clearing fills each row of cells
-in one go on a background thread, so it costs almost nothing, and fast flight leaves no gaps.
+position to the new one, with how far your sensors reach and how far you can see. While the map
+is **closed**, that note is all it does (a few numbers a second). The notes are turned into
+scanned and seen ground when the map is opened (and as you travel while it is open), once a
+minute in the background (so it can be saved), when you leave the world, when the game closes,
+or when more than an hour of notes has piled up. Filling in each row of cells in one go on a
+background thread costs almost nothing, and fast flight leaves no gaps.
 
-The width of the cleared band is your **sensor range**: the longest `Range` of the switched-on,
-powered ore detectors (scanners) on the grid you are controlling (including rotor, piston and
-hinge parts), re-read every 15 seconds. Without one (or on foot) it is the "without a scanner"
-setting (300 m by default). The range is a sphere round you: the ground it reaches is the
-square root of (range squared minus height squared) either side, and nothing clears when you
-are higher than the range. After a jump of more than 30 km (respawn, fast travel) only the area
-round the new position is cleared.
+**Scanned** is your **sensor range**: the longest `Range` of the switched-on, powered ore
+detectors (scanners) on the grid you are controlling (including rotor, piston and hinge parts),
+re-read every 15 seconds. Without one (or on foot) it is the "without a scanner" setting (300 m
+by default). The range is a sphere round you: the ground it reaches is the square root of
+(range squared minus height squared) either side, and it reaches no ground when you are higher
+than the range.
 
-Unticking **Fog of war** only changes how the map is drawn. The cleared areas are kept.
+**Seen** is what you can see by eye: the distance to the horizon from your height above the
+ground (the square root of 2 x planet radius x height + height squared, with the height at
+least 2 m). It is never less than 1.5 km and never more than 12 km. Because it does not depend
+on the sensor range, flying higher than your scanner reaches still shows the ground below as
+seen. (Before version 0.2.0 only the sensor range uncovered anything, so flying higher than it
+uncovered nothing.)
+
+After a jump of more than 30 km (respawn, fast travel) only the area round the new position is
+uncovered.
+
+The hover bar tells you "undiscovered" for hidden ground, and gives no height for it.
 
 ## Where you are
 
@@ -84,7 +102,10 @@ the entity you are controlling, or your character. It is turned into the planet'
 latitude and longitude. You count as "over" a planet up to 40 km above its highest ground. The
 heading arrow is the direction you last moved in (it only changes when you move more than 1 m).
 Your trail gets a point whenever you are more than 40 m from the last one (at most 50,000
-points; the oldest tenth is dropped when full).
+points; the oldest tenth is dropped when full). The trail is recorded and saved in the fog file,
+but nothing draws it on the map and there is no button to clear it. (Version 0.1.4 fixed a
+crash when opening the map after a long flight: the trail line had too many points. No trail
+line is drawn now.)
 
 ## GPS markers
 
@@ -140,11 +161,11 @@ switches the feature off instead of breaking the game.
 | `Game\MapTab.cs` | The Planet map tab in the terminal | Game's thread |
 | `Game\MapKey.cs` | The map key and changing it | Input step, screen thread, game's thread |
 | `MapState.cs` | What is known right now, shared between threads; terrain requests; saving | Any |
-| `PlanetMap.cs` | One planet: terrain tiles, fog bits, trail | Any (thread-safe) |
+| `PlanetMap.cs` | One planet: terrain tiles, scanned and seen bits, trail | Any (thread-safe) |
 | `MapGeo.cs` | Map maths (latitude, longitude, levels, tiles) | Any |
-| `MapRenderer.cs` | Turns terrain and fog into a picture | Background thread |
-| `MapView.cs` | The screen: bar, picture, shapes, mouse, settings panel | Screen thread (picture made on a background thread) |
-| `MapFiles.cs` | Saving and loading fog, trail and terrain cache | Game's thread (first load), background threads (saves, cache reads) |
+| `MapRenderer.cs` | Turns terrain and fog (three states) into a picture | Background thread |
+| `MapView.cs` | The screen: bar, picture, shapes, map key, mouse, settings panel | Screen thread (picture made on a background thread) |
+| `MapFiles.cs` | Saving and loading fog, seen tiles, trail and terrain cache | Game's thread (first load), background threads (saves, cache reads) |
 | `Settings.cs` | `settings.txt` | Any |
 | `SE2Core\` | Shared helper code: log, features, sessions (not edited here) | Any |
 

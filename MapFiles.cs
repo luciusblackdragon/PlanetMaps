@@ -30,6 +30,7 @@ internal static class MapFiles
 {
     // Every file starts with a fixed number that says what it is; anything else is rejected.
     private const uint FogMagic = 0x31464D50;     // "PMF1"
+    private const uint SeenMagic = 0x4E454553;   // "SEEN": marks the seen-by-eye tiles at the end of a fog file
     private const uint TileMagic = 0x32544D50;    // "PMT2"
 
     // Only one fog save at a time (the minute save and the exit save could otherwise collide).
@@ -100,6 +101,20 @@ internal static class MapFiles
                     w.Write(lat);
                     w.Write(lon);
                 }
+                // Added in 0.2.0, after everything older versions read: the "seen by eye" tiles.
+                w.Write(SeenMagic);
+                var seen = map.Seen.ToArray();
+                w.Write(seen.Length);
+                foreach (var (pos, bits) in seen)
+                {
+                    byte[] copy;
+                    lock (bits) copy = (byte[])bits.Clone();
+                    byte[] packed = Deflate(copy);
+                    w.Write(pos.X);
+                    w.Write(pos.Y);
+                    w.Write(packed.Length);
+                    w.Write(packed);
+                }
             }
             File.Move(temp, path, true);
         }
@@ -152,8 +167,25 @@ internal static class MapFiles
                 if (float.IsFinite(lat) && float.IsFinite(lon) && Math.Abs(lat) <= 1.6f && Math.Abs(lon) <= 3.2f)
                     trail.Add((lat, lon));
             }
+            // The "seen by eye" tiles, if this file has them (files from before 0.2.0 end here).
+            var seen = new List<((int, int), byte[])>();
+            if (r.BaseStream.Position + 8 <= r.BaseStream.Length && r.ReadUInt32() == SeenMagic)
+            {
+                int seenCount = r.ReadInt32();
+                if (seenCount < 0 || seenCount > tx * ty)
+                    throw new InvalidDataException("bad seen-tile count");
+                for (int i = 0; i < seenCount; i++)
+                {
+                    int x = r.ReadInt32(), y = r.ReadInt32(), len = r.ReadInt32();
+                    if (x < 0 || x >= tx || y < 0 || y >= ty || len < 0 || len > 64 * 1024)
+                        throw new InvalidDataException("bad seen tile");
+                    seen.Add(((x, y), Inflate(r.ReadBytes(len), TerrainTile.Cells / 8)));
+                }
+            }
             foreach (var (pos, bits) in loaded)
                 map.Fog[pos] = bits;
+            foreach (var (pos, bits) in seen)
+                map.Seen[pos] = bits;
             map.LoadTrail(trail);
         }
         catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException)

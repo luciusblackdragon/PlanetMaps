@@ -5,11 +5,14 @@ every planet and moon a proper map:
 
 - **The whole planet is mapped.** Terrain heights, hills, water and snow, worked out from the
   game's own planet data. The detail sharpens as you zoom in.
-- **Fog of war** covers everywhere you haven't been. It clears along your path as you fly or
-  walk, within your **sensor range** (the ore detectors / scanners on your ship). There are no
-  gaps between updates, however fast you go.
-- **Your trail**, **your position and heading** and **your GPS markers** are drawn on the map.
-  Markers keep their own colours, and the active Improved GPS Markers waypoint is ringed. Only
+- **Fog of war** hides everywhere you haven't been, and it can't be switched off. Ground has
+  three states: **Undiscovered** (completely hidden), **Seen** (terrain you saw by eye, out to
+  the horizon, drawn faded) and **Scanned** (within your **sensor range**, the ore detectors /
+  scanners on your ship, drawn clearly). It fills in along your path as you fly or walk, with
+  no gaps between updates, however fast you go.
+- A **map key** in the bottom-left corner of the map explains the three shades.
+- **Your position and heading** and **your GPS markers** are drawn on the map. Markers keep
+  their own colours, and the active Improved GPS Markers waypoint is ringed. Only
   markers on the planet are shown: one more than 1 km above the ground (in the sky or in
   space) is left off.
 - **Right-click** anywhere on the map to put a GPS marker there.
@@ -62,24 +65,37 @@ its own Harmony id and the same Harmony version (2.4.2) as the other loader plug
 | Go back to where you are | **Centre on me** (the map then follows you again) |
 | See another planet | The **PLANET** list at the top (every planet in the world is listed) |
 | Add a GPS marker | Right-click the spot, type a name, press **Add GPS marker** |
-| Show the whole planet clearly | Untick **Fog of war** (your exploration is kept) |
-| Change the key, the range you sense without a scanner, or clear your trail | The cog button at the top |
+| Change the key, or the range you sense without a scanner | The cog button at the top |
 
 The bar at the bottom tells you what's under the mouse pointer: position, height above sea
-level (or water depth), whether you've explored it, and how far it is from you.
+level (or water depth), whether it is scanned or seen, and how far it is from you. For ground
+you haven't discovered it says "undiscovered" and gives no height.
 
 The first time you look at a planet, its whole-planet map fills in over a few seconds. When you
 zoom in, a sharper version fills in on top (the top bar says "mapping ..." while it does).
 What has been filled in is saved, so it is instant next time.
 
+### Scanned, seen and undiscovered
+
+| Shade | Meaning |
+|---|---|
+| **Scanned** | Ground within your sensor range. Drawn clearly. |
+| **Seen** | Terrain you saw by eye, out to the horizon. Drawn faded. |
+| **Undiscovered** | Not seen yet. A flat dark colour, nothing shown. |
+
+The **seen** distance is how far you could see to the horizon from your height above the
+ground. It is never less than 1.5 km and never more than 12 km. The higher you fly, the further
+it reaches.
+
 ### Sensor range
 
-The fog clears as far as the longest-range ore detector (scanner) that is switched on and
-powered on the ship you are flying, including parts on its rotors, pistons and hinges. That is
-the scanner's own range, so turning its range down makes the cleared band narrower. Range is
-measured from you as a sphere: the higher you fly, the less ground it reaches, and above the
-scanner's range nothing clears. On foot, or on a ship without a working scanner, the "without
-a scanner" range from the cog is used (300 m unless you change it).
+The scanned ground reaches as far as the longest-range ore detector (scanner) that is switched
+on and powered on the ship you are flying, including parts on its rotors, pistons and hinges.
+That is the scanner's own range, so turning its range down makes the scanned band narrower.
+Range is measured from you as a sphere: the higher you fly, the less ground it reaches, and
+above the scanner's range it reaches no ground at all. The ground below you still counts as
+**seen**, so flying high never leaves the map empty. On foot, or on a ship without a working
+scanner, the "without a scanner" range from the cog is used (300 m unless you change it).
 
 ## Keys
 
@@ -96,7 +112,7 @@ The plugin writes only inside `%APPDATA%\SpaceEngineers2\PlanetMaps\`.
 | File | What it is |
 |---|---|
 | `settings.txt` | Your settings (see below). |
-| `planets\<code>\fog.bin` | Where you've been on that planet (fog of war) and your trail. |
+| `planets\<code>\fog.bin` | What you've scanned and seen on that planet (fog of war), plus your trail (saved, but not drawn). |
 | `planets\<code>\terrain\*.bin` | A cache of terrain already worked out. Safe to delete. |
 | `PlanetMaps_<date>_<time>_<number>.log` | The log. The newest 10 are kept. |
 
@@ -106,10 +122,10 @@ game closed:
 | Line | Meaning | Allowed values |
 |---|---|---|
 | `key=Keyboard::Insert` | The key that opens and closes the map | A game key name starting `Keyboard::` or `Mouse::`, for example `key=Keyboard::Home` |
-| `fog=on` | Fog of war | `on` or `off` |
 | `reveal=300` | Range in metres without a scanner | 50 to 5000 |
 
-Anything else in the file is ignored and the default is used. To start a planet's map again,
+Anything else in the file is ignored and the default is used. This includes a `fog=` line from
+an older version: fog of war can no longer be switched off. To start a planet's map again,
 close the game and delete that planet's folder under `planets\`.
 
 ## Single player and multiplayer
@@ -130,13 +146,14 @@ your own markers. Sharing maps with a faction is not built.
   per biome, snow and water. The game has no map colours of its own, so they won't match the
   ground exactly.
 - The fog clears around **you** only.
+- Your trail is still recorded and saved in the fog file, but it is not drawn on the map.
 - Your heading arrow points the way you last moved.
 - Terrain is only worked out while the map is open, so a newly visited area may take a moment
   to sharpen when you open the map.
 - On very large planets the most detailed level stops at cells of about 25 m.
-- Your route is noted while the map is closed and turned into cleared fog when you next open
-  it (and once a minute in the background for saving), so the fog catches up when you open the
-  map.
+- Your route is noted while the map is closed and turned into scanned and seen ground when you
+  next open it (and once a minute in the background for saving), so the map catches up when
+  you open it.
 
 ## Build from source
 

@@ -62,14 +62,14 @@ internal static class MapState
     /// sensors reached), noted in a list. Nothing is worked out or drawn until the map is
     /// opened (or the world closes and the fog is saved), so a closed map costs nothing.
     /// </summary>
-    private static readonly ConcurrentQueue<(PlanetMap Map, double Lat1, double Lon1, double Lat2, double Lon2, double Radius)> Route = new();
+    private static readonly ConcurrentQueue<(PlanetMap Map, double Lat1, double Lon1, double Lat2, double Lon2, double Scan, double Seen)> Route = new();
     private const int MaxRouteLegs = 3_600;        // about an hour of flying: catch up then, so it never piles up
     private static int _catchingUp;
 
     /// <summary>Clears fog along a path: straight away (in the background) if the map is open, otherwise later.</summary>
-    public static void RevealLater(PlanetMap map, double lat1, double lon1, double lat2, double lon2, double radiusMetres)
+    public static void RevealLater(PlanetMap map, double lat1, double lon1, double lat2, double lon2, double scanMetres, double seenMetres)
     {
-        Route.Enqueue((map, lat1, lon1, lat2, lon2, radiusMetres));
+        Route.Enqueue((map, lat1, lon1, lat2, lon2, scanMetres, seenMetres));
         if (ViewOpen || Route.Count > MaxRouteLegs)
             CatchUpLater();
     }
@@ -94,7 +94,7 @@ internal static class MapState
         lock (RevealLock)
             while (Route.TryDequeue(out var leg))
             {
-                leg.Map.RevealPath(leg.Lat1, leg.Lon1, leg.Lat2, leg.Lon2, leg.Radius);
+                leg.Map.RevealPath(leg.Lat1, leg.Lon1, leg.Lat2, leg.Lon2, leg.Scan, leg.Seen);
                 n++;
             }
         if (n > 0) Changed();

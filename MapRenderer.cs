@@ -8,7 +8,8 @@
 //       slightly tinted by biome, whitened where the biome is snowy;
 //     - water is blue, darker where deeper;
 //     - "hill shading" lights slopes as if from the north-west, so hills look 3-D;
-//     - places you haven't been are darkened and greyed (fog of war);
+//     - undiscovered ground is hidden completely; ground you have only SEEN by eye is drawn
+//       faded; ground your sensors have SCANNED is drawn clearly (fog of war);
 //     - detail that hasn't been filled in yet is borrowed from a coarser level, so the
 //       map never has holes - it just sharpens as more arrives.
 //
@@ -82,8 +83,14 @@ internal static class MapRenderer
                 MapState.Request(map, new TileKey(level, (x0 + dx) % tilesAround, y));
     }
 
+    /// <summary>The colour of undiscovered ground (also used by the map's legend).</summary>
+    public static readonly (byte R, byte G, byte B) Hidden = (9, 11, 15);
+
+    /// <summary>How strongly seen-but-not-scanned terrain shows (1 = as clear as scanned).</summary>
+    public const double SeenStrength = 0.5;
+
     /// <summary>Draws the view into a new R,G,B,A pixel array (Width*Height*4 bytes).</summary>
-    public static byte[] Render(PlanetMap map, in MapViewport v, bool fog)
+    public static byte[] Render(PlanetMap map, in MapViewport v)
     {
         var px = new byte[v.Width * v.Height * 4];
         int wantLevel = LevelFor(map, v.RadPerPixel);
@@ -110,6 +117,14 @@ internal static class MapRenderer
             {
                 double lon = MapGeo.WrapLon(v.CenterLon + (x - v.Width / 2.0) * v.RadPerPixel);
                 int i = row + x * 4;
+
+                // Undiscovered ground is not drawn at all: a flat dark colour, nothing to see.
+                int known = map.Known(lat, lon);
+                if (known == 0)
+                {
+                    Put(px, i, Hidden.R, Hidden.G, Hidden.B);
+                    continue;
+                }
 
                 // Best level that has this spot.
                 int level = wantLevel, cx = 0, cy = 0;
@@ -155,10 +170,13 @@ internal static class MapRenderer
                     r *= shade; g *= shade; b *= shade;
                 }
 
-                if (fog && !map.IsRevealed(lat, lon))
+                if (known == 1)
                 {
-                    double grey = (0.3 * r + 0.59 * g + 0.11 * b) * 0.42;
-                    r = grey * 0.85; g = grey * 0.92; b = grey * 1.12;
+                    // Seen by eye but never scanned: the terrain shows, faded towards the
+                    // "hidden" colour, so it reads as fainter than scanned ground.
+                    r = r * SeenStrength + Hidden.R * (1 - SeenStrength);
+                    g = g * SeenStrength + Hidden.G * (1 - SeenStrength);
+                    b = b * SeenStrength + Hidden.B * (1 - SeenStrength);
                 }
                 Put(px, i, r, g, b);
             }

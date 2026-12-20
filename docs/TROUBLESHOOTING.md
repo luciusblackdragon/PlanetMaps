@@ -21,8 +21,9 @@ and your Windows user name is removed.
 | `Map key ready (Insert).` | The key is listening. |
 | `Map key pressed - terminal opened on the Planet map tab.` | The key worked (logged once). |
 | `Map key '...' isn't a key the game knows - using Insert.` | The saved key name is wrong; Insert is used. |
-| `Tracking the player over a planet (fog of war clearing).` | You're over a planet and it's mapping. |
-| `Planet map ready (...)` | A planet's map was created (how many saved fog tiles were loaded). |
+| `Tracking the player over a planet (fog of war clearing).` | You're over a planet and it's uncovering the map around you. |
+| `Sensor range read (n scanner(s) on the controlled ship).` | Your ship's scanners were counted (logged once). |
+| `Planet map ready (...)` | A planet's map was created. It lists the detail levels, the fog level and how many saved fog tiles and trail points were loaded. |
 | `Terrain sampling running.` | Terrain is being worked out for the open map. |
 | `Terrain: N points in the last minute, X microseconds each.` | How fast the game answers terrain questions. |
 | `Map screen drew its first picture (...)` | The map screen works. |
@@ -54,20 +55,40 @@ line.
 
 ## The map stays dark grey
 
-That's an area not worked out yet. The top bar says "mapping ..." while it fills in. Terrain
-is only worked out while the map is open. If it never fills in, send the log.
+If you have been there (it is scanned or seen), its terrain is not worked out yet. If you
+haven't, see "The map is all dark" below. The top bar says "mapping ..." while it fills in.
+Terrain is only worked out while the map is open. If it never fills in, send the log.
 
-## Everything looks dark
+## The map is all dark
 
-That's the fog of war: you haven't been there yet. Untick **Fog of war** to see the whole
-planet. Your exploration is kept.
+Nothing has been discovered on this planet yet. Fly or walk over it. The area round you is
+uncovered when the map is open or as you travel (while the map is closed it is caught up when
+you open it). Fog of war can't be switched off. Ground you haven't discovered is a flat dark
+colour, and the bar says "undiscovered" with no height.
 
-## The fog isn't clearing
+## What do the shades mean?
 
-- Fog clears along your route within your sensor range. While the map is closed this is
-  caught up when you open it, so open the map to see it.
-- Above your scanner's range nothing clears. Fly lower, or raise the "without a scanner" range
-  in the cog.
+See the **map key** in the bottom-left corner of the map:
+
+- **Scanned**: within your sensor range. Drawn clearly.
+- **Seen**: terrain you saw by eye, out to the horizon. Drawn faded.
+- **Undiscovered**: hidden until you go there.
+
+## The ground near me is only "seen", not "scanned"
+
+That's normal when you fly higher than your scanner reaches. The sensor range is a sphere round
+you, so high up it reaches no ground. The ground below still counts as seen (out to the horizon,
+between 1.5 km and 12 km). Fly lower, or raise the "without a scanner" range in the cog, to
+scan it.
+
+## The map doesn't show my trail
+
+Right. The trail is still recorded and saved, but it is not drawn on the map, and there is no
+button to clear it.
+
+## An old `fog=` line in settings.txt
+
+It is ignored. Fog of war is always on.
 
 ## My GPS marker isn't on the map
 
@@ -83,7 +104,7 @@ microseconds each`, and send it with a description.
 ## Start a planet's map again
 
 Close the game and delete that planet's folder under `%APPDATA%\SpaceEngineers2\PlanetMaps\planets\`
-(or the whole `planets` folder). The fog and trail start again; the terrain is worked out again.
+(or the whole `planets` folder). The fog (scanned and seen ground) and trail start again; the terrain is worked out again.
 To forget only the terrain, delete the `terrain` folder inside it.
 
 ## Start with default settings

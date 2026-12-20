@@ -3,9 +3,10 @@
 // -------------------------------------------------------------------------------------
 // IN PLAIN ENGLISH
 //   What you see when you open the map:
-//     top bar     which planet, "Centre on me", fog of war on/off, settings (cog)
+//     top bar     which planet, "Centre on me", settings (cog)
 //     the map     drag to move, mouse wheel to zoom, right-click to put a GPS marker there
-//     on the map  you (arrow), your trail, your GPS markers (the active waypoint ringed)
+//     on the map  you (arrow), your GPS markers (the active waypoint ringed), the map key
+//                 (scanned / seen / undiscovered) in the bottom-left corner
 //     bottom      what's under the mouse: position, height, whether you've been there
 //
 //   The picture is drawn on a background thread (MapRenderer) about twice a second while
@@ -41,10 +42,9 @@ public sealed class MapView : UserControl
     internal static Action<string>? Log;
 
     private const int MaxRenderWidth = 1600, MaxRenderHeight = 1000;
-    private const int MaxMarkerDots = 40, MaxMarkerLabels = 20, MaxTrailPoints = 240, MaxTrailLines = 24;
+    private const int MaxMarkerDots = 40, MaxMarkerLabels = 20;
 
     private readonly ComboBox _planetBox = new() { MinWidth = 180 };
-    private readonly CheckBox _fogBox = new() { Content = "Fog of war", Foreground = Text() };
     private readonly Button _settingsButton;
     private readonly Border _settingsPanel;
     private readonly Button _keyButton = new();
@@ -90,7 +90,6 @@ public sealed class MapView : UserControl
         bar.Children.Add(new TextBlock { Text = "PLANET", Foreground = Dim(), VerticalAlignment = VerticalAlignment.Center });
         bar.Children.Add(_planetBox);
         bar.Children.Add(SmallButton("Centre on me", () => { _follow = true; _viewSet = false; _dirty = true; }));
-        bar.Children.Add(_fogBox);
         bar.Children.Add(_settingsButton);
         bar.Children.Add(_status);
         _planetBox.SelectionChanged += (_, _) => Safe(() =>
@@ -98,15 +97,6 @@ public sealed class MapView : UserControl
             if (_planetBox.SelectedItem is ComboBoxItem { Tag: string key } && key != _planetKey)
                 ShowPlanet(key, follow: MapState.Player?.PlanetKey == key);
         });
-        _fogBox.IsChecked = Settings.Fog;
-        _fogBox.IsCheckedChanged += (_, _) => Safe(() =>
-        {
-            bool on = _fogBox.IsChecked == true;
-            if (on == Settings.Fog) return;
-            Settings.SetFog(on);      // only changes how the map is drawn; your exploration is kept
-            _dirty = true;
-        });
-
         // ---- settings panel (hidden until the cog is pressed)
         var settings = new StackPanel { Spacing = 8 };
         settings.Children.Add(new TextBlock { Text = "MAP SETTINGS", Foreground = Dim(), FontSize = 11 });
@@ -116,13 +106,12 @@ public sealed class MapView : UserControl
         keyRow.Children.Add(_keyButton);
         settings.Children.Add(keyRow);
         var revealRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        revealRow.Children.Add(new TextBlock { Text = "Without a scanner, you sense", Foreground = Text(), VerticalAlignment = VerticalAlignment.Center });
+        revealRow.Children.Add(new TextBlock { Text = "Without a scanner, your sensors reach", Foreground = Text(), VerticalAlignment = VerticalAlignment.Center });
         revealRow.Children.Add(SmallButton("-", () => { Settings.SetReveal(Settings.RevealMetres - (Settings.RevealMetres > 1000 ? 500 : 100)); UpdateSettingsText(); }));
         revealRow.Children.Add(_revealText);
         revealRow.Children.Add(SmallButton("+", () => { Settings.SetReveal(Settings.RevealMetres + (Settings.RevealMetres >= 1000 ? 500 : 100)); UpdateSettingsText(); }));
         revealRow.Children.Add(new TextBlock { Text = "around you (with scanners on the ship, their range is used)", Foreground = Text(), VerticalAlignment = VerticalAlignment.Center });
         settings.Children.Add(revealRow);
-        settings.Children.Add(SmallButton("Clear my trail on this planet", () => { _map?.ClearTrail(); _dirty = true; }));
         settings.Children.Add(new TextBlock
         {
             Text = "Maps are kept on this PC only: %APPDATA%\\SpaceEngineers2\\PlanetMaps",
@@ -155,6 +144,7 @@ public sealed class MapView : UserControl
         layers.Children.Add(_back);
         layers.Children.Add(_front);
         layers.Children.Add(_overlay);
+        layers.Children.Add(Legend());
         layers.Children.Add(_markPopup);
         _surface = new Border { Child = layers, Background = new SolidColorBrush(Color.FromRgb(8, 10, 14)), Focusable = true };
         _surface.PointerPressed += (_, e) => Safe(() => OnPressed(e));
@@ -318,7 +308,6 @@ public sealed class MapView : UserControl
         var map = _map;
         var view = Viewport(out _);
         var shown = new MapViewport(_lat, _lon, _radPerPixel, (int)_surface.Bounds.Width, (int)_surface.Bounds.Height);
-        bool fog = Settings.Fog;
         _rendering = true;
         _dirty = false;
         _lastRender = MapState.Now;
@@ -329,7 +318,7 @@ public sealed class MapView : UserControl
             try
             {
                 MapRenderer.RequestTiles(map, view);
-                px = MapRenderer.Render(map, view, fog);
+                px = MapRenderer.Render(map, view);
             }
             catch (Exception ex) { Log?.Invoke($"Map drawing failed: {ex.GetType().Name}: {ex.Message}"); }
             Dispatcher.UIThread.Post(() => Safe(() =>
@@ -395,47 +384,6 @@ public sealed class MapView : UserControl
         if (_map == null) return;
         double w = view.Width, h = view.Height;
         string key = _map.Info.Key;
-
-        // Trail. The game's UI draws shapes from a small fixed store, and a line with too many
-        // points - or with points far off the screen - overflows it and CRASHES the game. So:
-        // only the stretches of trail that are on screen are drawn (a little past the edge, so
-        // lines run off it cleanly), and those are thinned to a couple of hundred points in all.
-        var trail = _map.Trail();
-        const double Edge = 60;                  // how far past the screen edge a point still counts as "on screen"
-        var runs = new List<List<Point>>();      // each run is one unbroken stretch of line
-        List<Point>? run = null;
-        Point? last = null;
-        for (int i = 0; i < trail.Length; i++)
-        {
-            var (x, y) = view.ToScreen(trail[i].Lat, trail[i].Lon);
-            bool sound = double.IsFinite(x) && double.IsFinite(y);
-            bool onScreen = sound && x > -Edge && y > -Edge && x < w + Edge && y < h + Edge;
-            var p = new Point(x, y);
-            // A jump of more than half the map means the trail wrapped round its edge: break the line.
-            if (!onScreen || (last is { } l && Math.Abs(l.X - p.X) > w / 2))
-                run = null;
-            if (onScreen)
-            {
-                if (run == null) runs.Add(run = new List<Point>());
-                run.Add(p);
-            }
-            last = sound ? p : null;
-        }
-        int total = runs.Sum(r => r.Count);
-        int step = Math.Max(1, (total + MaxTrailPoints - 1) / MaxTrailPoints);     // (rounded UP, so never more than the limit)
-        var stroke = new SolidColorBrush(Color.FromArgb(0xC0, 0xFF, 0xD0, 0x40));
-        int lines = 0;
-        foreach (var each in runs)
-        {
-            if (each.Count < 2 || lines >= MaxTrailLines) continue;
-            var thinned = new List<Point>();
-            for (int i = 0; i < each.Count; i += step)
-                thinned.Add(each[i]);
-            if ((each.Count - 1) % step != 0)
-                thinned.Add(each[^1]);           // always end where the stretch really ends
-            _overlay.Children.Add(new Polyline { Points = thinned, Stroke = stroke, StrokeThickness = 2 });
-            lines++;
-        }
 
         // GPS markers on this planet that are in view: the waypoint first, then nearest the centre.
         var shown = MapState.Markers
@@ -565,6 +513,42 @@ public sealed class MapView : UserControl
         e.Handled = true;
     }
 
+    /// <summary>
+    /// The key to the map's three shades, in the bottom-left corner: scanned, seen, undiscovered.
+    /// </summary>
+    private static Control Legend()
+    {
+        var rows = new StackPanel { Spacing = 4 };
+        rows.Children.Add(new TextBlock { Text = "MAP KEY", Foreground = Dim(), FontSize = 10 });
+        void Row(Color colour, string title, string what)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            row.Children.Add(new Border
+            {
+                Width = 22, Height = 14, Background = new SolidColorBrush(colour), VerticalAlignment = VerticalAlignment.Center,
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
+            });
+            row.Children.Add(new TextBlock { Text = title, Foreground = Text(), FontSize = 12, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = what, Foreground = Dim(), FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+            rows.Children.Add(row);
+        }
+        // A typical land colour at full strength, the same colour faded as "seen" ground is, and the hidden colour.
+        var hidden = MapRenderer.Hidden;
+        const byte R = 96, G = 140, B = 74;
+        double f = MapRenderer.SeenStrength;
+        Row(Color.FromRgb(R, G, B), "Scanned", "within sensor range - full detail");
+        Row(Color.FromRgb((byte)(R * f + hidden.R * (1 - f)), (byte)(G * f + hidden.G * (1 - f)), (byte)(B * f + hidden.B * (1 - f))), "Seen", "terrain you saw by eye, out to the horizon");
+        Row(Color.FromRgb(hidden.R, hidden.G, hidden.B), "Undiscovered", "hidden until you go there");
+        return new Border
+        {
+            Child = rows, Padding = new Thickness(10, 8), Margin = new Thickness(10),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
+            Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x14, 0x19, 0x20)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x60, 0xFF, 0xFF, 0xFF)), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4), IsHitTestVisible = false,
+        };
+    }
+
     private void ShowHover(Point pos)
     {
         if (_map == null) { _hover.Text = ""; return; }
@@ -572,9 +556,12 @@ public sealed class MapView : UserControl
         var (lat, lon) = view.ToMap(pos.X, pos.Y);
         if (Math.Abs(lat) > Math.PI / 2) { _hover.Text = ""; return; }
         string where = $"{Math.Abs(lat * 180 / Math.PI):0.00}°{(lat >= 0 ? "N" : "S")}  {Math.Abs(lon * 180 / Math.PI):0.00}°{(lon >= 0 ? "E" : "W")}";
-        string height = "height not mapped yet";
+        // What you know about the spot decides what you are told: nothing about ground you
+        // have not discovered.
+        int known = _map.Known(lat, lon);
+        string height = known == 0 ? "undiscovered" : "height not mapped yet";
         TerrainTile? c = null; TileKey k = default;
-        for (int level = MapRenderer.LevelFor(_map, _radPerPixel); level >= 0; level--)
+        for (int level = MapRenderer.LevelFor(_map, _radPerPixel); known > 0 && level >= 0; level--)
         {
             if (_map.TryCell(level, MapGeo.Column(level, lon), MapGeo.Row(level, lat), ref c, ref k, out var hv, out _))
             {
@@ -584,7 +571,7 @@ public sealed class MapView : UserControl
                 break;
             }
         }
-        string seen = !Settings.Fog ? "" : _map.IsRevealed(lat, lon) ? " · explored" : " · not explored";
+        string seen = known == 2 ? " · scanned" : known == 1 ? " · seen" : "";
         double distance = MapState.Player is { } me && me.PlanetKey == _map.Info.Key
             ? MapGeo.Angle(me.Lat, me.Lon, lat, lon) * _map.Info.BaseRadius : double.NaN;
         string far = double.IsFinite(distance) ? $" · {(distance >= 10000 ? $"{distance / 1000:0.#} km" : $"{distance:#,0} m")} from you" : "";

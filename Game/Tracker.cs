@@ -189,7 +189,9 @@ internal static class Tracker
         return new PlanetInfo(key, name, inner, range, c.ZeroGroundRadius, ocean, snow);
     }
 
-    /// <summary>Where you are; clears the fog along your path since last time.</summary>
+    private const double SeenAtLeastMetres = 1_500, SeenAtMostMetres = 12_000;
+
+    /// <summary>Where you are; uncovers the map along your path since last time.</summary>
     private static void TrackPlayer(PlanetTrackerSessionComponent tracker, PlayerControllerComponent controller)
     {
         Vector3D pos = GPSMarkerHelpers.GetAnchorPosition(controller);
@@ -228,22 +230,24 @@ internal static class Tracker
         if (spot != MapState.Player)
             MapState.Player = spot;
 
-        // Fog of war: you "sense" the ground within your sensor range - the ore detectors
-        // (scanners) on the ship you're flying, or the fallback setting without any. It's a
-        // sphere round you, so the ground it reaches gets narrower the higher you are, and
-        // nothing clears once you're higher than the range.
+        // Uncovering the map, in two bands round you:
+        //   SCANNED - what your sensors reach: the ore detectors (scanners) on the ship you
+        //     are flying, or the fallback setting without any. It is a sphere round you, so
+        //     the ground it reaches gets narrower the higher you are, and is nothing once you
+        //     are higher than the range.
+        //   SEEN - what you can see by eye: out to the horizon, which is further the higher
+        //     you are. Never less than 1.5 km (you can see that far standing on a hill) and
+        //     never more than 12 km (beyond that it is haze).
         double range = SensorRange(controller);
-        double reveal = altitude < range ? Math.Sqrt(range * range - altitude * altitude) : 0;
-        if (reveal < 1)
-        {
-            _last = (key, lat, lon);
-        }
-        else if (_last is { } p && p.Key == key && MapGeo.Angle(p.Lat, p.Lon, lat, lon) * map.Info.BaseRadius < 30_000)
-            MapState.RevealLater(map, p.Lat, p.Lon, lat, lon, reveal);
+        double scan = altitude < range ? Math.Sqrt(range * range - altitude * altitude) : 0;
+        double eyeHeight = Math.Max(2, altitude);
+        double horizon = Math.Sqrt(2 * map.Info.BaseRadius * eyeHeight + eyeHeight * eyeHeight);
+        double seen = Math.Clamp(horizon, SeenAtLeastMetres, SeenAtMostMetres);
+        if (_last is { } p && p.Key == key && MapGeo.Angle(p.Lat, p.Lon, lat, lon) * map.Info.BaseRadius < 30_000)
+            MapState.RevealLater(map, p.Lat, p.Lon, lat, lon, scan, seen);
         else
-            MapState.RevealLater(map, lat, lon, lat, lon, reveal);    // first time, or after a jump: just here
-        if (reveal >= 1)
-            _last = (key, lat, lon);
+            MapState.RevealLater(map, lat, lon, lat, lon, scan, seen);    // first time, or after a jump: just here
+        _last = (key, lat, lon);
 
         if (_lastTrail is not { } t || MapGeo.Angle(t.Lat, t.Lon, lat, lon) * map.Info.BaseRadius > 40)
         {

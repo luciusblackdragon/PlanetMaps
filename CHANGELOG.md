@@ -1,10 +1,20 @@
 # Changelog
 
-## 0.1.4
+## 0.2.0
 
+- **Fixed: the map was not being uncovered as you flew.** Only ground inside your sensor range
+  was uncovered, and that range is 300 m without a scanner - so flying any higher uncovered
+  nothing.
+- **Two kinds of discovery, with a map key that explains them:**
+  - **Scanned** - ground within your sensor range, drawn clearly.
+  - **Seen** - terrain you saw by eye, out to the horizon (1.5 km at ground level, up to 12 km
+    from high up), drawn faded.
+- **Undiscovered ground is now completely hidden**, not just greyed out, and pointing at it
+  tells you nothing about it.
+- **The fog of war tick box is gone.** Discovery cannot be switched off.
+- **Your trail is no longer drawn** (and the "clear my trail" button has gone with it).
 - **Fixed: the game could crash when you opened the map after a long flight.** The trail was
-  drawn as one line with up to 1,600 points, more than the game's UI can draw at once. Now only
-  the part of the trail that is on screen is drawn, thinned to at most 240 points.
+  drawn as one line with too many points for the game's UI.
 
 ## 0.1.3
 

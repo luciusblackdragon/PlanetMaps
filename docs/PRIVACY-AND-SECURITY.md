@@ -6,7 +6,7 @@ does, so you can check it. The full source is in this repository.
 
 ## What it reads
 
-- **From the game:** your position, to clear the fog of war and draw your trail; the planets in
+- **From the game:** your position, to uncover the map around you (fog of war) and to record your trail; the planets in
   the world (size, shape, biomes, water), as the game generates them; the range and on/off
   switch of the ore detectors (scanners) on the ship you are flying; your own GPS markers
   (name, colour, position, and the description only to look for the Improved GPS Markers
@@ -21,8 +21,8 @@ Only files under `%APPDATA%\SpaceEngineers2\PlanetMaps\`:
 
 | File | What's in it |
 |---|---|
-| `settings.txt` | The map key, fog on/off and the range you sense without a scanner. |
-| `planets\<code>\fog.bin` | Where you've been on that planet (fog of war) and your trail (latitude and longitude only). |
+| `settings.txt` | The map key and the range you sense without a scanner. |
+| `planets\<code>\fog.bin` | What you've scanned and seen on that planet (fog of war), and your trail (latitude and longitude only). The trail is recorded and saved but is not drawn on the map. |
 | `planets\<code>\terrain\*.bin` | A cache of terrain already worked out, so it isn't worked out twice. Safe to delete. |
 | `*.tmp` next to these | A save in progress. Each file is written as `.tmp` first and then swapped in. |
 | `planets\<code>\fog.bin.bad` | A fog file that could not be read, kept for you (never deleted by the plugin). |
