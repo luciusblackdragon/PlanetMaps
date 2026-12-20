@@ -16,8 +16,8 @@ every planet and moon a proper map:
   markers on the planet are shown: one more than 1 km above the ground (in the sky or in
   space) is left off.
 - **Right-click** anywhere on the map to put a GPS marker there.
-- Open and close it with a **key** (Insert unless you change it), or from the terminal's **Map**
-  section, where it appears as the **Planet map** tab.
+- Open and close it with a **key** (Insert unless you change it), or from the terminal: it has
+  a section of its own, **Planet Map**, at the end of the row of sections.
 
 Maps are saved on your PC, for each planet, and are back when you return.
 

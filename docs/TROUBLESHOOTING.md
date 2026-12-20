@@ -16,8 +16,9 @@ and your Windows user name is removed.
 | `Feature "...": ON (n hooks)` | That feature is working. |
 | `Feature "...": OFF - ...` | A game update changed something it needs. The rest still works. |
 | `Feature "..." switched OFF: ...` | The feature hit an error while running and stopped itself. |
-| `Planet map tab added to the terminal's Map section.` | The tab is in place. |
-| `The game's Map section wasn't found - Planet map tab not added.` | The game's terminal has changed; the tab can't be added. |
+| `Planet map tab added to the terminal in its own "Planet Map" section.` | The tab is in place. |
+| `Planet map tab added to the terminal's Map section (its own section could not be made).` | The tab works, but the game's system map shows behind it and the panels are see-through. |
+| `No section could be made or found for the Planet map tab - not added.` | The game's terminal has changed; the tab can't be added. |
 | `Map key ready (Insert).` | The key is listening. |
 | `Map key pressed - terminal opened on the Planet map tab.` | The key worked (logged once). |
 | `Map key '...' isn't a key the game knows - using Insert.` | The saved key name is wrong; Insert is used. |

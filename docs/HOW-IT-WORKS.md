@@ -28,7 +28,7 @@ and the game carries on.
 | Feature | What it does | Source |
 |---|---|---|
 | Mapping (fog of war, terrain, markers) | Tracks you, uncovers the map, asks the game for terrain, reads markers | `Game\Tracker.cs` |
-| Planet map tab (terminal) | Adds the **Planet map** tab to the terminal's Map section | `Game\MapTab.cs` |
+| Planet map tab (terminal) | Adds a **Planet Map** section to the terminal, holding the **Planet map** tab | `Game\MapTab.cs` |
 | Map key (open/close) | Opens and closes the map on a key press; changing the key | `Game\MapKey.cs` (needs the tab) |
 | No system-map 'You are here' box on the planet map | Hides the game's own "You are here" box while the planet map is showing | `Game\SystemMapOverlay.cs` (needs the tab) |
 
@@ -124,7 +124,7 @@ characters). It is carried out on the game's thread within a second.
 
 ## Opening the map
 
-The **Planet map** tab is added to the terminal's Map section whenever the game builds its tabs
+The **Planet map** tab is added in a section of its own, **Planet Map** (last in the row of sections), whenever the game builds its tabs. It is deliberately not in the game's Map section: while any tab there is showing, the game draws its 3D system map behind the screen and makes every panel see-through. If the plugin cannot make its own section it falls back to the Map section. This happens
 (a postfix on `TerminalScreenViewModel.BuildScreenTree`; a second one keeps its title right).
 The game's own tabs are left alone.
 

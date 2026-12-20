@@ -24,7 +24,7 @@
     <!-- SE2 Plugin Loader (yellow51) identity. PluginId must stay the same forever once published;
          bump Version for every release (it goes into plugin.json and the assembly). -->
     <PluginId>planet-maps</PluginId>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <Authors>Lucius Blackdragon</Authors>
     <Company>Lucius Blackdragon</Company>
     <!-- Ready-to-import loader folder: dll + 0Harmony.dll + deps.json + plugin.json. -->

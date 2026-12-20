@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+- **Fixed: every panel went see-through on the planet map.** While any tab of the game's Map
+  section is open, the game draws its 3D system map behind the screen and makes the panels
+  see-through for it. The planet map now has a section of its own, **Planet Map**, at the end
+  of the row of sections, so it looks like any other tab (and the system map's "You are here"
+  box has no reason to appear). The map key opens it as before.
+
 ## 0.2.1
 
 - **Fixed: the system map's "You are here" box stayed on screen over the planet map.** The game

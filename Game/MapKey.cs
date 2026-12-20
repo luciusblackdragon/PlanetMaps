@@ -155,7 +155,7 @@ internal static class MapKey
         var target = controller?.GetTopObservableEntity();
         if (terminal == null || target == null)
             return;
-        var screen = new PlayerKeybindsInputHandlerDefinition.TerminalScreenIdSelection(new TerminalScreenId(MapTab.TabId));
+        var screen = new PlayerKeybindsInputHandlerDefinition.TerminalScreenIdSelection(new TerminalScreenId(MapTab.ActiveId));
         _ = terminal.ToggleTerminal(screen, target, target);
         if (!_loggedOpen) { _loggedOpen = true; Log.Write("Map key pressed - terminal opened on the Planet map tab."); }
     }
